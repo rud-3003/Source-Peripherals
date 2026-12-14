@@ -55,13 +55,13 @@ class Element {
     addEventListener(name,handler){this[name]=handler;}
     querySelector(){return new Element("div");}
 }
-async function page(html,pathname,search=""){
+async function page(html,pathname,search="",catalogueData=data){
     const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element("div")]));
     const context=vm.createContext({URL,URLSearchParams,
       document:{getElementById:id=>nodes.get(id)||null,createElement:tag=>new Element(tag),querySelectorAll:()=>[]},
       location:{pathname,search,hash:"",href:"https://example.com"+pathname,origin:"https://example.com"},
       history:{replaceState:(_state,_title,url)=>{nodes.restoredURL=url;}},
-      SPCloud:{configured:true,load:async()=>({data})}
+      SPCloud:{configured:true,load:async()=>({data:catalogueData})}
     });
     context.window=context;
     vm.runInContext(routesSource,context);
@@ -79,6 +79,32 @@ async function page(html,pathname,search=""){
       pageNodes=await page(catalogueHTML,path,query);
       assert.equal(pageNodes.get("product-grid").children.length,count,path+query);
   }
+  // Verify sorting in the rendered catalogue for every route and for search/filter results.
+  const unsorted={
+    ...data,
+    products:[
+      {id:"a",name:"Printer 10",brand:"id-hp",category:"Printers"},
+      {id:"b",name:"zebra printer",brand:"id-epson",category:"Printers"},
+      {id:"c",name:"printer 2",brand:"id-hp",category:"Printers"},
+      {id:"d",name:"Alpha Laptop",brand:"id-hp",category:"Laptops"},
+      {id:"e",name:"Alpha Printer",brand:"id-epson",category:"Printers"}
+    ]
+  };
+  const originalOrder=unsorted.products.map(p=>p.id);
+  for(const [path,query,expected] of [
+    ["/products","",["Alpha Laptop","Alpha Printer","printer 2","Printer 10","zebra printer"]],
+    ["/hp","",["Alpha Laptop","printer 2","Printer 10"]],
+    ["/epson","",["Alpha Printer","zebra printer"]],
+    ["/printers","",["Alpha Printer","printer 2","Printer 10","zebra printer"]],
+    ["/printers","?brand=id-hp",["printer 2","Printer 10"]],
+    ["/products","?q=printer",["Alpha Printer","printer 2","Printer 10","zebra printer"]]
+  ]){
+    const view=await page(catalogueHTML,path,query,unsorted);
+    const names=view.get("product-grid").children.map(card=>card.children[1].children.find(el=>el.tagName==="h3").textContent);
+    assert.deepEqual(names,expected,path+query);
+  }
+  assert.deepEqual(unsorted.products.map(p=>p.id),originalOrder,"Sorting must not mutate the published product order");
+  console.log("PASS: case-insensitive natural product-name sorting across all products, brands, categories, and search results.");
   pageNodes=await page(catalogueHTML,"/products/","?_catalogue_route=%2Fhp&category=Printers");
   assert.equal(pageNodes.restoredURL,"/hp?category=Printers");
   assert.equal(pageNodes.get("product-grid").children.length,1);

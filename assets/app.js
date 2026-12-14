@@ -85,7 +85,10 @@ function showDetails(p){
 function renderProducts(){
     if(!$("product-grid")||!currentRoute||currentRoute.type==="missing")return;
     const query=$("search").value.toLowerCase().trim(),brand=$("brand-filter").value,category=$("category-filter").value;
-    const matches=catalogue.products.filter(p=>(!brand||p.brand===brand)&&(!category||p.category===category)&&[p.name,p.model,p.category,p.description,brandName(p.brand),...SPProducts.specs(p)].join(" ").toLowerCase().includes(query));
+    const nameOrder=new Intl.Collator("en-IN",{sensitivity:"base",numeric:true});
+    const matches=catalogue.products
+        .filter(p=>(!brand||p.brand===brand)&&(!category||p.category===category)&&[p.name,p.model,p.category,p.description,brandName(p.brand),...SPProducts.specs(p)].join(" ").toLowerCase().includes(query))
+        .sort((a,b)=>nameOrder.compare(String(a.name||"").trim(),String(b.name||"").trim()));
     $("result-count").textContent=matches.length+" product"+(matches.length===1?"":"s");
     const grid=$("product-grid");grid.replaceChildren();
     if(!matches.length){grid.append(make("div","No matching products. Try another filter or contact us about your requirements.","empty"));return;}
