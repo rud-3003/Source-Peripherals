@@ -1,0 +1,85 @@
+{
+  "business": {
+    "address": "",
+    "email": "",
+    "phone": "",
+    "whatsapp": ""
+  },
+  "demo": true,
+  "brands": [
+    {
+      "id": "hp",
+      "name": "HP",
+      "description": "Computing devices, printers and workplace technology.",
+      "logo": ""
+    },
+    {
+      "id": "epson",
+      "name": "Epson",
+      "description": "Printing, scanning and imaging products.",
+      "logo": ""
+    },
+    {
+      "id": "cp-plus",
+      "name": "CP Plus",
+      "description": "CCTV and electronic surveillance products.",
+      "logo": ""
+    },
+    {
+      "id": "tally",
+      "name": "Tally",
+      "description": "Business accounting, inventory and GST compliance software.",
+      "logo": ""
+    },
+    {
+      "id": "swilerp",
+      "name": "SwilERP",
+      "description": "Billing, stock and distribution software for the pharmaceutical trade.",
+      "logo": ""
+    },
+    {
+      "id": "asus",
+      "name": "ASUS",
+      "description": "Laptops, desktops, motherboards and hardware solutions.",
+      "logo": ""
+    },
+    {
+      "id": "quick-heal",
+      "name": "Quick Heal",
+      "description": "Antivirus and endpoint security software.",
+      "logo": ""
+    }
+  ],
+  "products": [
+    {
+      "id": "epson-printing",
+      "brand": "epson",
+      "name": "Ink tank printers",
+      "model": "",
+      "category": "Printers",
+      "description": "Explore printing solutions for businesses and workspaces. Enquire for available models and specifications.",
+      "image": "",
+      "specs": []
+    },
+    {
+      "id": "epson-scanners",
+      "brand": "epson",
+      "name": "Document scanners",
+      "model": "",
+      "category": "Scanners",
+      "description": "Explore document digitisation solutions. Enquire for available models.",
+      "image": "",
+      "specs": []
+    },
+    {
+      "id": "hp-computing",
+      "brand": "hp",
+      "name": "Business computing",
+      "model": "",
+      "category": "Computers",
+      "description": "Enquire about computing options for your organisation.",
+      "image": "",
+      "specs": []
+    }
+  ]
+}
