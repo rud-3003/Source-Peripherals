@@ -55,8 +55,11 @@ function productPrices(product){
     const mrp=SPProducts.formatPrice(product.mrp),ourPrice=SPProducts.formatPrice(product.ourPrice);
     if(mrp===null&&ourPrice===null)return null;
     const prices=make("div",undefined,"product-prices");
-    for(const [label,value,cls] of [["MRP",mrp,"mrp"],["Our Price",ourPrice,"our-price"]]){
-        if(value===null)continue;
+    // Only render available prices. A missing Our Price must not discount or replace MRP.
+    const entries=[];
+    if(mrp!==null)entries.push(["MRP",mrp,"mrp"]);
+    if(ourPrice!==null)entries.push(["Our Price",ourPrice,"our-price"]);
+    for(const [label,value,cls] of entries){
         const entry=make("div",undefined,"price-entry "+cls);
         const amount=make("span",value,"price-amount");
         if(cls==="mrp"&&ourPrice!==null&&Number(product.ourPrice)<Number(product.mrp))amount.classList.add("discounted-mrp");

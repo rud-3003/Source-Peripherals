@@ -97,6 +97,18 @@ assert.equal(report.accepted[1].item.images.length,0);
   assert.equal(prices.children[0].children[1]["discounted-mrp"],true);
   assert.equal(prices.children[1].children[0].textContent,"Our Price");
   assert.equal(prices.children[1].children[1].textContent,"\u20b945,000");
+  // No Our Price: the MRP is the only visible price and must not be struck out.
+  for(const missing of [undefined,null,"","  ","N/A"]){
+    const mrpOnly=context.productPrices({mrp:50000,ourPrice:missing});
+    assert.equal(mrpOnly.children.length,1);
+    assert.equal(mrpOnly.children[0].children[0].textContent,"MRP");
+    assert.equal(mrpOnly.children[0].children[1].textContent,"\u20b950,000");
+    assert.notEqual(mrpOnly.children[0].children[1]["discounted-mrp"],true);
+  }
+  const zeroMrp=context.productPrices({mrp:0});
+  assert.equal(zeroMrp.children[0].children[1].textContent,"\u20b90");
+  assert.equal(context.productPrices({mrp:50000,ourPrice:0}).children.length,2);
+  assert.equal(context.productPrices({mrp:50000,ourPrice:50000}).children[0].children[1]["discounted-mrp"],undefined);
   assert.equal(context.productPrices({}),null);
   assert.equal(context.productPrices({ourPrice:0}).children.length,1);
   console.log("PASS: optional INR pricing, price validation, Excel import, and detail price display.");
