@@ -17,6 +17,20 @@ window.SPProducts = (() => {
     return photoURLs(product.images).length ? photoURLs(product.images) : photoURLs(product.image);
   };
   const specs = product => lines(product.specs);
+  // Tags are comma-separated in Excel and stored as arrays in catalogue JSON.
+  const tagKey = value => String(value ?? "").trim().toLowerCase();
+  const tags = product => {
+    const seen = new Set(), result = [];
+    const raw = Array.isArray(product.tags) ? product.tags : [product.tags];
+    for(const value of raw){
+      if(typeof value !== "string")continue;
+      for(const part of value.split(",")){
+        const label=part.trim(),key=tagKey(label);
+        if(key&&!seen.has(key)){seen.add(key);result.push(label);}
+      }
+    }
+    return result;
+  };
   const validImageURL = value => {
     try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password; }
     catch { return false; }
@@ -37,5 +51,5 @@ window.SPProducts = (() => {
       return amount === null ? null : new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR",minimumFractionDigits:0,maximumFractionDigits:2}).format(amount);
     } catch { return null; }
   };
-  return { unique, lines, images, specs, validImageURL, imageFields, priceFields, formatPrice };
+  return { unique, lines, images, specs, tags, tagKey, validImageURL, imageFields, priceFields, formatPrice };
 })();

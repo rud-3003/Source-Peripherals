@@ -451,7 +451,7 @@ p {
 
 .filters {
     display: grid;
-    grid-template-columns: 2fr 1fr 1fr auto;
+    grid-template-columns: minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;
     gap: 12px;
     align-items: end;
     background: var(--surface);
@@ -462,6 +462,7 @@ p {
 
 .filters label,
 .enquiry label {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -933,7 +934,7 @@ dialog::backdrop {
     }
 
     .filters {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2,minmax(0,1fr));
         padding: 12px
     }
 
@@ -942,7 +943,7 @@ dialog::backdrop {
     }
 
     .reset {
-        grid-column: 1/-1;
+        grid-column: auto;
         justify-self: start;
         padding: 0
     }
@@ -1088,8 +1089,6 @@ p.overview-specs { padding:0; }
 .catalogue-breadcrumb { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:24px; font-size:14px; color:var(--muted); }
 .catalogue-breadcrumb a:hover, .product-info .tag a:hover { text-decoration:underline; }
 .catalogue .section-head h1 { font-size:clamp(30px,5vw,46px); line-height:1.15; margin:6px 0 12px; }
-.catalogue-navigation { display:grid; gap:12px; margin-bottom:24px; }
-.catalogue-navigation b { display:block; margin-bottom:6px; font-size:14px; }
 .category-links { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; }
 .category-link { display:inline-flex; align-items:center; padding:7px 13px; background: var(--surface); border:1px solid var(--line); border-radius:7px; font-size:13px; font-weight:600; }
 .category-link:hover,.category-link[aria-current="page"] { border-color:var(--orange); color:var(--ink); background:var(--active-surface); }
@@ -1130,3 +1129,27 @@ p.overview-specs { padding:0; }
     .enquiry { border: 1px solid var(--line); }
     dialog::backdrop { background: #000b; }
 }
+
+/* Product tag labels share the active light/dark theme. */
+.product-tags { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
+.product-tag { display:inline-block; max-width:100%; overflow-wrap:anywhere; font-size:12px; font-weight:600; padding:3px 8px; border-radius:5px; border:1px solid var(--line); background:var(--paper); color:var(--muted); }
+
+/* Multi-select catalogue filters. Native details and checkboxes work with mouse, keyboard and touch. */
+.filter-group { min-width:0; display:flex; flex-direction:column; gap:5px; }
+.filter-label { font-size:12px; font-weight:700; }
+.multi-filter { position:relative; min-width:0; }
+.multi-filter summary { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:11px 12px; border:1px solid var(--input-border); border-radius:6px; background:var(--input-surface); color:var(--ink); cursor:pointer; font-size:14px; line-height:1.65; overflow-wrap:anywhere; list-style:none; }
+.multi-filter summary::-webkit-details-marker { display:none; }
+.multi-filter summary::after { content:""; width:7px; height:7px; flex:0 0 7px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg); margin-right:2px; }
+.multi-filter[open] summary { border-color:var(--orange); }
+.multi-filter[open] summary::after { transform:rotate(225deg); }
+.multi-filter.filter-locked summary { color:var(--muted); }
+.filter-menu { position:absolute; z-index:4; top:calc(100% + 5px); left:0; right:0; min-width:0; background:var(--surface); border:1px solid var(--input-border); border-radius:8px; padding:6px; box-shadow:0 8px 24px #0003; }
+.filter-options { max-height:230px; overflow-y:auto; }
+.filters .filter-option,.filters .tag-mode { display:flex; flex-direction:row; align-items:center; gap:9px; padding:7px; font-weight:500; font-size:13px; line-height:1.4; cursor:pointer; overflow-wrap:anywhere; }
+.filters .filter-option:hover,.filters .tag-mode:hover { background:var(--paper); border-radius:4px; }
+.filters .filter-option input,.filters .tag-mode input { width:16px; height:16px; flex:0 0 16px; margin:0; accent-color:var(--orange); }
+.filters .filter-option span,.filters .tag-mode span { min-width:0; }
+.filters .tag-mode { border-top:1px solid var(--line); margin-top:5px; padding-top:10px; }
+.filter-empty { display:block; padding:8px; color:var(--muted); }
+@media(max-width:650px){ .filter-menu { z-index:4; } .filter-option { min-height:40px; } }

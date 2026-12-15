@@ -5,6 +5,8 @@ global.window = global;
 for (const file of ["assets/catalogue-utils.js", "admin/product-import.js"]) {
   vm.runInThisContext(fs.readFileSync(file, "utf8"), { filename: file });
 }
+assert.deepEqual(SPProducts.tags({tags:" Wi-Fi, Duplex, wi-fi, , Colour "}),["Wi-Fi","Duplex","Colour"]);
+assert.deepEqual(SPProducts.tags({}),[]);
 const legacy = { image: "https://example.com/old.jpg" };
 assert.deepEqual(SPProducts.images(legacy), [legacy.image]);
 const urls=["https://example.com/front.jpg","https://example.com/back.jpg"];
@@ -56,6 +58,7 @@ assert.equal(report.accepted[1].item.images.length,0);
   assert(zip.get("xl/worksheets/sheet1.xml").includes("Product Name"));
   assert(zip.get("xl/worksheets/sheet1.xml").includes("MRP"));
   assert(zip.get("xl/worksheets/sheet1.xml").includes("Our Price"));
+  assert(zip.get("xl/worksheets/sheet1.xml").includes("Tags"));
   console.log("PASS: actual Excel template decompression, legacy photos, ordered photo fields, import validation, duplicates, specs and non-mutating preview.");
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

@@ -26,22 +26,25 @@ window.SPRoutes = (() => {
         if(path==="/products"||path==="/products/index.html")return {type:"all",path:"/products",label:"All products"};
         return routeMap.paths.get(path)||{type:"missing",path,label:"Page not found"};
     }
-    function filterURL(routes,brand,category,changed,search=""){
-        let path="/products",params=new URLSearchParams();
-        if(brand&&category){
-            if(changed==="category"){path=routes.categories.get(category)?.path||path;params.set("brand",brand);}
-            else {path=routes.brands.get(brand)?.path||path;params.set("category",category);}
-        }else if(brand)path=routes.brands.get(brand)?.path||path;
-        else if(category)path=routes.categories.get(category)?.path||path;
-        if(search.trim())params.set("q",search.trim());
-        return path+(params.size?"?"+params.toString():"");
+    // Filters stay on the current route. Repeated query parameters preserve multiple selections.
+    function filterURL(route,filters){
+        const params=new URLSearchParams();
+        if(route.type!=="brand")for(const brand of filters.brands)params.append("brand",brand);
+        if(route.type!=="category")for(const category of filters.categories)params.append("category",category);
+        if(filters.search.trim())params.set("q",filters.search.trim());
+        for(const tag of filters.tags)params.append("tag",tag);
+        if(filters.tagMode==="all")params.set("tagMode","all");
+        return route.path+(params.size?"?"+params.toString():"");
     }
     function selected(routes,route,query){
         const p=new URLSearchParams(query);
+        const valid=(name,entries)=>[...new Set(p.getAll(name).filter(v=>entries.has(v)))];
         return {
-            brand:route.type==="brand"?route.value:(routes.brands.has(p.get("brand"))?p.get("brand"):""),
-            category:route.type==="category"?route.value:(routes.categories.has(p.get("category"))?p.get("category"):""),
-            search:p.get("q")||""
+            brands:route.type==="brand"?[route.value]:valid("brand",routes.brands),
+            categories:route.type==="category"?[route.value]:valid("category",routes.categories),
+            search:p.get("q")||"",
+            tags:[...new Set(p.getAll("tag").map(v=>v.trim().toLowerCase()).filter(Boolean))],
+            tagMode:p.get("tagMode")==="all"?"all":"any"
         };
     }
     // GitHub Pages serves physical files only. Carry dynamic routes through the real

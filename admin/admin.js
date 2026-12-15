@@ -1,20 +1,34 @@
 "use strict";
 const $=id=>document.getElementById(id), cloud=window.SPCloud;
-let data, revision, dirty=false, busy=false;
+let data, revision, dirty=false, busy=false, selectedProductId="";
 const status=msg=>$("status").textContent=msg;
 function mark(){dirty=true;clearImport();render();status("Changes saved to draft. Click Publish changes to update the website and Excel workbook.");}
 function fields(form,values){
     form.reset();
     for(const [k,v] of Object.entries(values))if(form.elements[k]&&k!=="file")form.elements[k].value=Array.isArray(v)?v.join("\n"):v??"";
-    if(form.id==="product-form"){form.elements.images.value=SPProducts.images(values).join("\n");renderImageOrder();}
+    if(form.id==="product-form"){form.elements.images.value=SPProducts.images(values).join("\n");form.elements.tags.value=SPProducts.tags(values).join(", ");renderImageOrder();}
 }
 function row(root,item,label,onEdit,onRemove){const el=document.createElement("div");el.className="admin-row";const text=document.createElement("span");text.textContent=label;const actions=document.createElement("div");for(const [name,handler] of [["Edit",onEdit],["Remove",onRemove]]){const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=()=>{if(!busy)handler();};actions.append(b);}el.append(text,actions);root.append(el);}
-function render(){const brands=$("brands"), products=$("products"),sel=$("product-form").elements.brand,prior=sel.value;brands.replaceChildren();products.replaceChildren();sel.replaceChildren();for(const b of data.brands){const opt=document.createElement("option");opt.value=b.id;opt.textContent=b.name;sel.append(opt);row(brands,b,b.name,()=>fields($("brand-form"),b),()=>{if(data.products.some(p=>p.brand===b.id))return status("Remove or reassign this brand's products first.");if(confirm("Remove "+b.name+" from catalogue?")){data.brands=data.brands.filter(x=>x.id!==b.id);mark();}});}sel.value=prior&&data.brands.some(b=>b.id===prior)?prior:(data.brands[0]?.id||"");for(const p of data.products)row(products,p,p.name+" ("+SPProducts.images(p).length+" photo"+(SPProducts.images(p).length===1?"":"s")+")"+" · "+(data.brands.find(b=>b.id===p.brand)?.name||p.brand),()=>fields($("product-form"),p),()=>{if(confirm("Remove "+p.name+" from catalogue?")){data.products=data.products.filter(x=>x.id!==p.id);mark();}});$("stats").textContent=data.brands.length+" brands · "+data.products.length+" products"+(dirty?" · Draft changes":" · Published");$("publish").disabled=!dirty||busy;$("download-workbook").disabled=dirty||busy;$("preview-import").disabled=dirty||busy;}
+function render(){
+    const brands=$("brands"),sel=$("product-form").elements.brand,prior=sel.value,search=$("product-search"),picker=$("product-select"),query=search.value.trim().toLocaleLowerCase();
+    brands.replaceChildren();sel.replaceChildren();
+    for(const b of data.brands){const opt=document.createElement("option");opt.value=b.id;opt.textContent=b.name;sel.append(opt);row(brands,b,b.name,()=>fields($("brand-form"),b),()=>{if(data.products.some(p=>p.brand===b.id))return status("Remove or reassign this brand's products first.");if(confirm("Remove "+b.name+" from catalogue?")){data.brands=data.brands.filter(x=>x.id!==b.id);mark();}});}
+    sel.value=prior&&data.brands.some(b=>b.id===prior)?prior:(data.brands[0]?.id||"");
+    picker.replaceChildren();const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Choose a product";picker.append(placeholder);
+    const matches=data.products.filter(p=>{const brand=data.brands.find(b=>b.id===p.brand)?.name||p.brand;return !query||[p.name,p.model,brand,p.category].some(v=>String(v||"").toLocaleLowerCase().includes(query));});
+    for(const p of matches){const option=document.createElement("option");option.value=p.id;option.textContent=p.name+" — "+(data.brands.find(b=>b.id===p.brand)?.name||p.brand)+(p.model?" · "+p.model:"");picker.append(option);}
+    if(selectedProductId&&matches.some(p=>p.id===selectedProductId))picker.value=selectedProductId;else if(!matches.some(p=>p.id===selectedProductId))selectedProductId="";
+    $("edit-product").disabled=!selectedProductId||busy;$("remove-product").disabled=!selectedProductId||busy;
+    $("stats").textContent=data.brands.length+" brands · "+data.products.length+" products"+(dirty?" · Draft changes":" · Published");$("publish").disabled=!dirty||busy;$("download-workbook").disabled=dirty||busy;$("preview-import").disabled=dirty||busy;
+}
 async function load(){clearImport();const row=await cloud.load();data=row.data;revision=row.revision;dirty=false;fields($("business-form"),data.business||{});render();}
 async function currentWorkbook(){
     let stored;try{stored=await cloud.getWorkbook();}catch(error){if(/function|schema cache|PGRST202/i.test(error.message))throw Error("Excel sync is not installed in Supabase. Run tools/supabase-workbook-migration.sql once in SQL Editor, then Reload published.");throw error;}
     if(stored&&Number(stored.revision)!==Number(revision))throw Error("The published catalogue changed. Reload published before downloading its workbook.");
-    if(!stored){
+    // Stored workbooks from before tags were introduced can be rebuilt at the same revision.
+    // The RPC checks the revision and leaves the catalogue JSON untouched.
+    const needsUpgrade=stored?.workbook_base64&&!SPImport.hasTagsColumn(await SPImport.readWorkbook(new File([SPWorkbook.fromBase64(stored.workbook_base64)],"catalogue.xlsx")));
+    if(!stored||needsUpgrade){
         const workbook=SPWorkbook.create(data,revision);
         await cloud.initializeWorkbook(revision,SPWorkbook.toBase64(workbook));
         stored=await cloud.getWorkbook();
@@ -28,6 +42,7 @@ $("logout").onclick=()=>{if(dirty&&!confirm("Discard unpublished changes and sig
 $("reload").onclick=()=>{if(!dirty||confirm("Discard unpublished changes?"))run(async()=>{await load();await currentWorkbook();status("Published catalogue and synchronized Excel loaded.");});};
 $("publish").onclick=()=>run(async()=>{if(!dirty)return;const workbook=SPWorkbook.create(data,Number(revision)+1);const saved=await cloud.save(data,revision,SPWorkbook.toBase64(workbook));revision=saved.revision;const stored=saved.data?.products;
     if(!Array.isArray(stored)||data.products.some(p=>JSON.stringify(SPProducts.images(p))!==JSON.stringify(SPProducts.images(stored.find(s=>s.id===p.id)||{}))))throw Error("Published photo lists did not match the draft. Reload and check the stored products before retrying.");
+    if(data.products.some(p=>JSON.stringify(SPProducts.tags(p))!==JSON.stringify(SPProducts.tags(stored.find(s=>s.id===p.id)||{}))))throw Error("Published product tags did not match the draft. Reload and check the stored products before retrying.");
     data=saved.data;dirty=false;clearImport();status("Catalogue published successfully. The complete product Excel was saved in Supabase.");});
 $("download-workbook").onclick=()=>run(async()=>{
     if(dirty)throw Error("Publish or discard draft changes before downloading the current Excel.");
@@ -36,6 +51,10 @@ $("download-workbook").onclick=()=>run(async()=>{
     status("Downloaded the complete published product Excel.");
 });
 const productForm=$("product-form");
+$("product-search").addEventListener("input",render);
+$("product-select").addEventListener("change",e=>{selectedProductId=e.target.value;$("edit-product").disabled=!selectedProductId||busy;$("remove-product").disabled=!selectedProductId||busy;});
+$("edit-product").onclick=()=>{const product=data.products.find(p=>p.id===selectedProductId);if(product)fields(productForm,product);};
+$("remove-product").onclick=()=>{const product=data.products.find(p=>p.id===selectedProductId);if(product&&confirm("Remove "+product.name+" from catalogue?")){data.products=data.products.filter(p=>p.id!==product.id);selectedProductId="";productForm.reset();productForm.elements.id.value="";renderImageOrder();mark();}};
 const imageField=productForm.elements.images;
 function getImageURLs(){return SPProducts.unique(imageField.value.split(/\r?\n/));}
 function setImageURLs(urls){imageField.value=urls.join("\n");renderImageOrder();}
@@ -74,13 +93,14 @@ productForm.onsubmit=e=>{e.preventDefault();run(async()=>{
     if(!item.name||!item.category)throw Error("Name and category are required.");
     if(!data.brands.some(b=>b.id===item.brand))throw Error("Choose an existing brand.");
     item.specs=SPProducts.lines(item.specs);
+    item.tags=SPProducts.tags(item);
     Object.assign(item,SPProducts.priceFields(item));
     const photos=getImageURLs();
     if(photos.some(url=>!SPProducts.validImageURL(url)))throw Error("Use public HTTPS image URLs, one per line.");
     if(photos.length>20)throw Error("A product can have up to 20 photos.");
     Object.assign(item,SPProducts.imageFields(photos));
     const i=data.products.findIndex(x=>x.id===item.id);if(i<0)data.products.push(item);else data.products[i]=item;
-    form.reset();form.elements.id.value="";renderImageOrder();mark();
+    selectedProductId=item.id;form.reset();form.elements.id.value="";renderImageOrder();mark();
 });};
 let stagedRows=null;
 const importPreview=$("import-preview"),applyImport=$("apply-import");
@@ -124,6 +144,6 @@ if(!cloud.configured){status("Setup required: connect a Supabase project in asse
 for(const id of ["brand-form","product-form"]){
     const form=$(id);
     form.querySelector('button[type="reset"]').addEventListener("click",e=>{
-        e.preventDefault();form.reset();form.elements.id.value="";if(form===productForm)renderImageOrder();
+        e.preventDefault();form.reset();form.elements.id.value="";if(form===productForm){selectedProductId="";renderImageOrder();render();}
     });
 }

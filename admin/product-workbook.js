@@ -2,7 +2,7 @@
 // Produce an actual Excel .xlsx entirely in the browser, without a server or CDN.
 window.SPWorkbook=(()=>{
     const encoder=new TextEncoder(),mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    const headers=["Product ID","Product Name","Brand","Category","Model Number","Description","Specifications","MRP","Our Price",...Array.from({length:20},(_,i)=>"Image "+(i+1))];
+    const headers=["Product ID","Product Name","Brand","Category","Tags","Model Number","Description","Specifications","MRP","Our Price",...Array.from({length:20},(_,i)=>"Image "+(i+1))];
     const declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
     const sheetNS="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     const relNS="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -15,11 +15,11 @@ window.SPWorkbook=(()=>{
     };
     function column(n){let s="";for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;}
     function worksheet(rows,products=false){
-        const last=column(rows[0].length-1),widths=products?[36,32,23,23,22,55,55,15,15,...Array(20).fill(44)]:[28,95];
+        const last=column(rows[0].length-1),widths=products?rows[0].map(h=>({"Product ID":36,"Product Name":32,"Brand":23,"Category":23,"Tags":38,"Model Number":22,"Description":55,"Specifications":55,"MRP":15,"Our Price":15}[h]||44)):[28,95];
         const cells=rows.map((row,i)=>{
             const r=i+1;
             return '<row r="'+r+'">'+row.map((value,j)=>{
-                const ref=column(j)+r,style=i===0?' s="1"':products&&[7,8].includes(j)?' s="2"':products&&[5,6].includes(j)?' s="3"':products&&[0,4].includes(j)?' s="4"':"";
+                const ref=column(j)+r,style=i===0?' s="1"':products&&["MRP","Our Price"].includes(rows[0][j])?' s="2"':products&&["Description","Specifications","Tags"].includes(rows[0][j])?' s="3"':products&&["Product ID","Model Number"].includes(rows[0][j])?' s="4"':"";
                 if(value===null||value===undefined||value==="")return '<c r="'+ref+'"'+style+'/>';
                 if(typeof value==="number"&&Number.isFinite(value))return '<c r="'+ref+'"'+style+'><v>'+value+'</v></c>';
                 // Inline string cells prevent leading zero loss and formula execution.
@@ -53,12 +53,21 @@ window.SPWorkbook=(()=>{
             const b=data.brands.find(x=>x.id===p.brand),photos=SPProducts.images(p);
             const ambiguous=b&&data.brands.some(other=>other.id!==b.id&&(String(other.name).toLowerCase()===String(b.name).toLowerCase()||String(other.id).toLowerCase()===String(b.name).toLowerCase()));
             if(photos.length>20)throw Error(p.name+" has more than 20 images.");
-            return [String(p.id),p.name,b&&!ambiguous?b.name:p.brand,p.category,String(p.model??""),p.description,SPProducts.specs(p).join("\n"),p.mrp==null||p.mrp===""?null:Number(p.mrp),p.ourPrice==null||p.ourPrice===""?null:Number(p.ourPrice),...Array.from({length:20},(_,i)=>photos[i]||"")];
+            return [String(p.id),p.name,b&&!ambiguous?b.name:p.brand,p.category,SPProducts.tags(p).join(", "),String(p.model??""),p.description,SPProducts.specs(p).join("\n"),p.mrp==null||p.mrp===""?null:Number(p.mrp),p.ourPrice==null||p.ourPrice===""?null:Number(p.ourPrice),...Array.from({length:20},(_,i)=>photos[i]||"")];
         })];
     }
     function create(data,revision){
         const rows=productRows(data);
-        const notes=[["Field","Instructions"],["Catalogue revision",String(revision)],["Product ID","Do not edit this ID for existing products. Leave it blank for a new product."],["Existing rows","Edit any product field and upload this workbook through the administrator panel."],["New rows","Enter Product Name, Brand and Category. Leave Product ID blank."],["Brand","Use an existing brand name or exact ID."],["Images","One direct HTTPS image URL per Image column, up to 20, in gallery display order."],["Prices","Optional non-negative INR values. Blank clears a price."],["Omitted rows","Omitting a row does not delete the product. Use the admin product removal controls."],["Revision","Download a fresh workbook after any publish; outdated copies cannot overwrite newer changes."]];
+        const notes=[["Field","Instructions"],["Catalogue revision",String(revision)],["Product ID","Do not edit this ID for existing products. Leave it blank for a new product."],["Existing rows","Edit any product field and upload this workbook through the administrator panel."],["New rows","Enter Product Name, Brand and Category. Leave Product ID blank."],["Brand","Use an existing brand name or exact ID."],["Tags","Optional. Separate multiple tags with commas. A blank Tags cell clears the tags."],["Images","One direct HTTPS image URL per Image column, up to 20, in gallery display order."],["Prices","Optional non-negative INR values. Blank clears a price."],["Omitted rows","Omitting a row does not delete the product. Use the admin product removal controls."],["Revision","Download a fresh workbook after any publish; outdated copies cannot overwrite newer changes."]];
+        return build(rows,notes);
+    }
+    function createTemplate(){
+        const columns=headers.slice(1);
+        const rows=[columns,...Array.from({length:500},()=>Array(columns.length).fill(""))];
+        const notes=[["Field","Instructions"],["Product Name, Brand, Category","Required. Enter a product name, an existing brand name or ID, and a category."],["Tags","Optional. Separate tags with commas, for example: Wi-Fi, Duplex, Colour."],["Model Number","Optional. Use text to preserve leading zeros."],["Specifications","One specification per line, or separate with |."],["Images","Use direct public HTTPS URLs, in gallery order. Up to 20 images per product."],["Prices","Optional non-negative INR amounts."],["Import","For new products only. To edit existing products, download the current published workbook containing Product IDs and revision."],["Duplicates","Existing products are skipped when their brand and model or name/category match."]];
+        return build(rows,notes);
+    }
+    function build(rows,notes){
         return zip({
             "[Content_Types].xml":declaration+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
             "_rels/.rels":declaration+'<Relationships xmlns="'+packageNS+'"><Relationship Id="rId1" Type="'+relNS+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
@@ -72,5 +81,5 @@ window.SPWorkbook=(()=>{
     function toBase64(bytes){let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(binary);}
     function fromBase64(value){return Uint8Array.from(atob(value),c=>c.charCodeAt(0));}
     function download(bytes){const url=URL.createObjectURL(new Blob([bytes],{type:mime}));const a=document.createElement("a");a.href=url;a.download="Source_Peripherals_Products.xlsx";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-    return {headers,productRows,create,toBase64,fromBase64,download};
+    return {headers,productRows,create,createTemplate,toBase64,fromBase64,download};
 })();
