@@ -36,6 +36,14 @@ window.SPProducts = (() => {
     catch { return false; }
   };
   const imageFields = values => ({ images: unique(values), image: unique(values)[0] || "" });
+  // Legacy products without a stock flag are treated as available.
+  const outOfStock = product => product.outOfStock === true;
+  const parseOutOfStock = value => {
+    const raw=String(value??"").trim().toLowerCase();
+    if(raw==="true"||raw==="1")return true;
+    if(raw==="false"||raw==="0"||raw==="")return false;
+    throw Error("Out of Stock must be TRUE or FALSE (or 1 or 0).");
+  };
   // Missing prices are optional; zero is a valid price, not an empty value.
   const parsePrice = (value, label) => {
     if (value == null || String(value).trim() === "") return null;
@@ -51,5 +59,5 @@ window.SPProducts = (() => {
       return amount === null ? null : new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR",minimumFractionDigits:0,maximumFractionDigits:2}).format(amount);
     } catch { return null; }
   };
-  return { unique, lines, images, specs, tags, tagKey, validImageURL, imageFields, priceFields, formatPrice };
+  return { unique, lines, images, specs, tags, tagKey, validImageURL, imageFields, outOfStock, parseOutOfStock, priceFields, formatPrice };
 })();

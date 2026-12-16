@@ -5,8 +5,8 @@ const status=msg=>$("status").textContent=msg;
 function mark(){dirty=true;clearImport();render();status("Changes saved to draft. Click Publish changes to update the website and Excel workbook.");}
 function fields(form,values){
     form.reset();
-    for(const [k,v] of Object.entries(values))if(form.elements[k]&&k!=="file")form.elements[k].value=Array.isArray(v)?v.join("\n"):v??"";
-    if(form.id==="product-form"){form.elements.images.value=SPProducts.images(values).join("\n");form.elements.tags.value=SPProducts.tags(values).join(", ");renderImageOrder();}
+    for(const [k,v] of Object.entries(values))if(form.elements[k]&&k!=="file"&&k!=="outOfStock")form.elements[k].value=Array.isArray(v)?v.join("\n"):v??"";
+    if(form.id==="product-form"){form.elements.images.value=SPProducts.images(values).join("\n");form.elements.tags.value=SPProducts.tags(values).join(", ");form.elements.outOfStock.checked=SPProducts.outOfStock(values);renderImageOrder();}
 }
 function row(root,item,label,onEdit,onRemove){const el=document.createElement("div");el.className="admin-row";const text=document.createElement("span");text.textContent=label;const actions=document.createElement("div");for(const [name,handler] of [["Edit",onEdit],["Remove",onRemove]]){const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=()=>{if(!busy)handler();};actions.append(b);}el.append(text,actions);root.append(el);}
 function render(){
@@ -25,10 +25,10 @@ async function load(){clearImport();const row=await cloud.load();data=row.data;r
 async function currentWorkbook(){
     let stored;try{stored=await cloud.getWorkbook();}catch(error){if(/function|schema cache|PGRST202/i.test(error.message))throw Error("Excel sync is not installed in Supabase. Run tools/supabase-workbook-migration.sql once in SQL Editor, then Reload published.");throw error;}
     if(stored&&Number(stored.revision)!==Number(revision))throw Error("The published catalogue changed. Reload published before downloading its workbook.");
-    // Stored workbooks from before tags or subcategories were introduced can be rebuilt at the same revision.
+    // Stored workbooks from before tags, subcategories or brand sheets can be rebuilt at the same revision.
     // The RPC checks the revision and leaves the catalogue JSON untouched.
     const existingWorkbook=stored?.workbook_base64?await SPImport.readWorkbook(new File([SPWorkbook.fromBase64(stored.workbook_base64)],"catalogue.xlsx")):null;
-    const needsUpgrade=existingWorkbook&&(!SPImport.hasTagsColumn(existingWorkbook)||!SPImport.hasSubcategoryColumn(existingWorkbook));
+    const needsUpgrade=existingWorkbook&&(existingWorkbook.layout!=="brand-sheets-v1"||!SPImport.hasTagsColumn(existingWorkbook)||!SPImport.hasSubcategoryColumn(existingWorkbook)||!SPImport.hasStockColumn(existingWorkbook));
     if(!stored||needsUpgrade){
         const workbook=SPWorkbook.create(data,revision);
         await cloud.initializeWorkbook(revision,SPWorkbook.toBase64(workbook));
@@ -41,10 +41,11 @@ async function run(task){if(busy)return;busy=true;try{await task();}catch(e){sta
 $("login").onsubmit=e=>{e.preventDefault();run(async()=>{const f=new FormData(e.target);await cloud.login(f.get("email"),f.get("password"));if(!await cloud.isAdmin()){await cloud.logout();throw Error("This account is not approved for catalogue administration.");}await load();e.target.reset();e.target.hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;status("Signed in. Preparing the current Excel workbook...");await currentWorkbook();status("Signed in. The published product Excel is ready.");});};
 $("logout").onclick=()=>{if(dirty&&!confirm("Discard unpublished changes and sign out?"))return;run(async()=>{await cloud.logout();clearImport();data=null;dirty=false;$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;status("Signed out.");});};
 $("reload").onclick=()=>{if(!dirty||confirm("Discard unpublished changes?"))run(async()=>{await load();await currentWorkbook();status("Published catalogue and synchronized Excel loaded.");});};
-$("publish").onclick=()=>run(async()=>{if(!dirty)return;data.products=data.products.map(p=>({...p,subcategory:String(p.subcategory??"").trim()}));const workbook=SPWorkbook.create(data,Number(revision)+1);const saved=await cloud.save(data,revision,SPWorkbook.toBase64(workbook));revision=saved.revision;const stored=saved.data?.products;
+$("publish").onclick=()=>run(async()=>{if(!dirty)return;data.products=data.products.map(p=>({...p,subcategory:String(p.subcategory??"").trim(),outOfStock:SPProducts.outOfStock(p)}));const workbook=SPWorkbook.create(data,Number(revision)+1);const saved=await cloud.save(data,revision,SPWorkbook.toBase64(workbook));revision=saved.revision;const stored=saved.data?.products;
     if(!Array.isArray(stored)||data.products.some(p=>JSON.stringify(SPProducts.images(p))!==JSON.stringify(SPProducts.images(stored.find(s=>s.id===p.id)||{}))))throw Error("Published photo lists did not match the draft. Reload and check the stored products before retrying.");
     if(data.products.some(p=>JSON.stringify(SPProducts.tags(p))!==JSON.stringify(SPProducts.tags(stored.find(s=>s.id===p.id)||{}))))throw Error("Published product tags did not match the draft. Reload and check the stored products before retrying.");
     if(data.products.some(p=>String(p.subcategory??"")!==String(stored.find(s=>s.id===p.id)?.subcategory??"")))throw Error("Published product subcategories did not match the draft. Reload and check the stored products before retrying.");
+    if(data.products.some(p=>p.outOfStock!==stored.find(s=>s.id===p.id)?.outOfStock))throw Error("Published stock flags did not match the draft. Reload and check the stored products before retrying.");
     data=saved.data;dirty=false;clearImport();status("Catalogue published successfully. The complete product Excel was saved in Supabase.");});
 $("download-workbook").onclick=()=>run(async()=>{
     if(dirty)throw Error("Publish or discard draft changes before downloading the current Excel.");
@@ -94,6 +95,7 @@ productForm.onsubmit=e=>{e.preventDefault();run(async()=>{
     for(const key of Object.keys(item))if(typeof item[key]==="string")item[key]=item[key].trim();
     if(!item.name||!item.category)throw Error("Name and category are required.");
     if(!data.brands.some(b=>b.id===item.brand))throw Error("Choose an existing brand.");
+    item.outOfStock=form.elements.outOfStock.checked;
     item.specs=SPProducts.lines(item.specs);
     item.tags=SPProducts.tags(item);
     Object.assign(item,SPProducts.priceFields(item));
@@ -113,8 +115,9 @@ function displayImport(report){
     summary.textContent=report.added+" new, "+report.updated+" updated, "+report.unchanged+" unchanged, "+report.rejected.length+" skipped row(s).";
     importPreview.append(summary);
     const list=document.createElement("ul");
-    for(const row of report.accepted.slice(0,15)){const item=document.createElement("li");item.textContent="Row "+row.number+": "+(row.action==="update"?"Update ":"Add ")+row.item.name+" ("+row.brandName+")";list.append(item);}
-    for(const row of report.rejected.slice(0,50)){const item=document.createElement("li");item.className="import-error";item.textContent="Row "+row.number+" - "+row.name+": "+row.reason;list.append(item);}
+    const rowLabel=row=>(row.sheet?row.sheet+" - ":"")+"Row "+row.number;
+    for(const row of report.accepted.slice(0,15)){const item=document.createElement("li");item.textContent=rowLabel(row)+": "+(row.action==="update"?"Update ":"Add ")+row.item.name+" ("+row.brandName+")";list.append(item);}
+    for(const row of report.rejected.slice(0,50)){const item=document.createElement("li");item.className="import-error";item.textContent=rowLabel(row)+" - "+row.name+": "+row.reason;list.append(item);}
     if(report.accepted.length>15||report.rejected.length>50){const item=document.createElement("li");item.textContent="Preview limited to the first 15 valid and 50 skipped rows. Counts include every row.";list.append(item);}
     importPreview.append(list);applyImport.disabled=!report.accepted.length;
 }

@@ -21,7 +21,7 @@ assert(SPImport.hasTagsColumn({rows:makeRows(workbookRows)}));
 const untouched=SPImport.prepare(makeRows(workbookRows),data);
 assert.equal(untouched.unchanged,2);assert.equal(untouched.accepted.length,0);
 const change=makeRows(workbookRows);
-change[1].values[1]="Renamed product";change[1].values[5]="Gaming, business, GAMING, ,";change[1].values[10]="49999.75";change[1].values[11]="https://brand.example/new-cover.jpg";
+change[1].values[1]="Renamed product";change[1].values[5]="Gaming, business, GAMING, ,";change[1].values[10]="49999.75";change[1].values[12]="https://brand.example/new-cover.jpg";
 change.push({number:4,values:["","New printer","Epson","Printers","","Wi-Fi, Duplex","003","","","1234","1099"]});
 const result=SPImport.prepare(change,data);
 assert.deepEqual([result.added,result.updated,result.unchanged,result.rejected.length],[1,1,1,0]);
@@ -54,14 +54,16 @@ const bytes=SPWorkbook.create({...data,products:updated},13);
 assert.deepEqual(SPWorkbook.fromBase64(SPWorkbook.toBase64(bytes)),bytes);
 (async()=>{
     const entries=await SPImport.unzip(bytes.buffer);
-    assert(entries.get("xl/worksheets/sheet1.xml").includes("Image 20"));
-    assert(entries.get("xl/worksheets/sheet1.xml").includes("Gaming, business"));
-    assert(entries.get("xl/worksheets/sheet1.xml").includes("Wi-Fi, Duplex"));
-    assert(entries.get("xl/worksheets/sheet2.xml").includes("Separate multiple tags with commas"));
-    assert(entries.get("xl/worksheets/sheet1.xml").includes("Renamed product"));
-    assert(entries.get("xl/worksheets/sheet1.xml").includes("p3"));
-    assert(entries.get("xl/worksheets/sheet2.xml").includes("Catalogue revision"));
-    assert(entries.get("xl/worksheets/sheet2.xml").includes(">13<"));
+    const productXml=[entries.get("xl/worksheets/sheet1.xml"),entries.get("xl/worksheets/sheet2.xml")].join("");
+    const instructionsXml=entries.get("xl/worksheets/sheet3.xml");
+    assert(productXml.includes("Image 20"));
+    assert(productXml.includes("Gaming, business"));
+    assert(productXml.includes("Wi-Fi, Duplex"));
+    assert(instructionsXml.includes("Separate multiple tags with commas"));
+    assert(productXml.includes("Renamed product"));
+    assert(productXml.includes("p3"));
+    assert(instructionsXml.includes("Catalogue revision"));
+    assert(instructionsXml.includes(">13<"));
     if(process.argv[2])fs.writeFileSync(process.argv[2],bytes);
     // Check REST client calls preserve expected revision and binary payload together.
     const calls=[];
@@ -81,7 +83,7 @@ assert.deepEqual(SPWorkbook.fromBase64(SPWorkbook.toBase64(bytes)),bytes);
     let refreshed=false,reads=0;
     const upgrade=vm.createContext({data,revision:12,File,SPWorkbook,SPImport:{...SPImport,readWorkbook:async()=>({rows:noTagColumn})},cloud:{
         getWorkbook:async()=>{reads++;return {revision:12,workbook_base64:SPWorkbook.toBase64(bytes)};},
-        initializeWorkbook:async(rev,base64)=>{assert.equal(rev,12);const x=await SPImport.unzip(SPWorkbook.fromBase64(base64).buffer);assert(x.get("xl/worksheets/sheet1.xml").includes("Business, 16 GB RAM"));refreshed=true;}
+        initializeWorkbook:async(rev,base64)=>{assert.equal(rev,12);const x=await SPImport.unzip(SPWorkbook.fromBase64(base64).buffer);assert(x.get("xl/worksheets/sheet2.xml").includes("Business, 16 GB RAM"));refreshed=true;}
     }});
     vm.runInContext(adminSource.slice(adminSource.indexOf("async function currentWorkbook("),adminSource.indexOf("async function run(")),upgrade);
     await upgrade.currentWorkbook();assert.equal(refreshed,true);assert.equal(reads,2);

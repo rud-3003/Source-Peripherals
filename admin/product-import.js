@@ -62,8 +62,8 @@ window.SPImport=(()=>{
     if(file.size>MAX_FILE)throw Error("Workbook exceeds the 20 MB upload limit.");
     const entries=await unzip(await file.arrayBuffer());
     const wb=xml(entries,"xl/workbook.xml"),rels=xml(entries,"xl/_rels/workbook.xml.rels");
-    const sheets=tags(wb,"sheet"),sheet=sheets.find(s=>s.getAttribute("name").toLowerCase()==="products")||sheets[0];
-    if(!sheet)throw Error("Workbook has no sheets.");
+    const sheets=tags(wb,"sheet");
+    if(!sheets.length)throw Error("Workbook has no sheets.");
     const ss=entries.has("xl/sharedStrings.xml")?tags(xml(entries,"xl/sharedStrings.xml"),"si").map(textNodes):[];
     function readSheet(sheetNode){
       const rid=sheetNode.getAttribute("r:id")||sheetNode.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id");
@@ -85,34 +85,52 @@ window.SPImport=(()=>{
       return rows;
     }
     const instructions=sheets.find(s=>s.getAttribute("name").toLowerCase()==="instructions");
-    const raw=instructions?readSheet(instructions).find(r=>String(r.values[0]).trim().toLowerCase()==="catalogue revision")?.values[1]:undefined;
+    const notes=instructions?readSheet(instructions):[];
+    const note=label=>notes.find(r=>String(r.values[0]).trim().toLowerCase()===label)?.values[1];
+    const raw=note("catalogue revision"),layout=note("workbook layout")||"";
     let revision=null;
     if(raw!==undefined){
       if(!/^\d+$/.test(String(raw))||!Number.isSafeInteger(Number(raw)))throw Error("Invalid catalogue revision. Download a fresh workbook.");
       revision=Number(raw);
     }
-    return {rows:readSheet(sheet),revision};
+    const rows=[];let count=0;
+    for(const sheet of sheets){
+      if(sheet===instructions)continue;
+      const name=sheet.getAttribute("name"),sheetRows=readSheet(sheet);
+      count+=Math.max(0,sheetRows.length-1);
+      if(count>MAX_ROWS-1)throw Error("Import a maximum of 5,000 products across all worksheets.");
+      rows.push(...sheetRows.map(row=>({...row,sheet:name})));
+    }
+    return {rows,revision,layout};
   }
   async function readRows(file){return (await readWorkbook(file)).rows;}
   const normal=value=>String(value??"").trim().toLowerCase().replace(/[^a-z0-9]/g,"");
   const key=value=>String(value??"").trim().toLowerCase();
+  function sheetGroups(rows){
+    const groups=new Map();
+    for(const row of rows){const sheet=row.sheet||"";if(!groups.has(sheet))groups.set(sheet,[]);groups.get(sheet).push(row);}
+    return groups;
+  }
   function prepare(rows,data){
     if(!rows.length)throw Error("The worksheet is empty.");
-    const headers=rows[0].values.map(normal);
-    const find=(...aliases)=>headers.findIndex(h=>aliases.includes(h));
-    const id=find("productid"),name=find("productname","name","product"),brand=find("brand","brandname","brandid"),category=find("category","productcategory"),subcategory=find("subcategory","productsubcategory"),model=find("model","modelnumber","modelno","sku"),description=find("description","productdescription"),mrp=find("mrp","mrpinr","mrpprice"),ourPrice=find("ourprice","ourpriceinr"),tagColumn=find("tags","tag","producttags");
-    if([name,brand,category].some(i=>i<0))throw Error("Required columns: Product Name, Brand, Category. Download the current workbook for the expected format.");
-    const specColumns=headers.flatMap((h,i)=>/^(specs?|specifications?)(\d+)?$/.test(h)?[i]:[]);
-    const imageColumns=headers.flatMap((h,i)=>/^(images?|photos?|imageurls?|photourls?)(\d+)?$/.test(h)?[i]:[]);
     const matchBrand=value=>{const exact=data.brands.filter(b=>key(b.id)===key(value));return exact.length?exact:data.brands.filter(b=>key(b.name)===key(value));};
     const identity=p=>[key(p.brand),p.model?("model:"+key(p.model)):("name:"+key(p.name)+"|"+key(p.category))].join("|");
-    const comparable=p=>JSON.stringify([p.name,p.brand,p.category,String(p.subcategory??"").trim(),p.model||"",p.description||"",SPProducts.specs(p),SPProducts.tags(p),p.mrp==null||p.mrp===""?null:Number(p.mrp),p.ourPrice==null||p.ourPrice===""?null:Number(p.ourPrice),SPProducts.images(p)]);
+    const comparable=p=>JSON.stringify([p.name,p.brand,p.category,String(p.subcategory??"").trim(),p.model||"",p.description||"",SPProducts.specs(p),SPProducts.tags(p),p.mrp==null||p.mrp===""?null:Number(p.mrp),p.ourPrice==null||p.ourPrice===""?null:Number(p.ourPrice),SPProducts.outOfStock(p),SPProducts.images(p)]);
     const working=data.products.slice(),seenIds=new Set(),accepted=[],rejected=[];let unchanged=0;
-    for(const row of rows.slice(1)){
+    for(const [sheet,sheetRows] of sheetGroups(rows)){
+      const headers=sheetRows[0].values.map(normal);
+      const find=(...aliases)=>headers.findIndex(h=>aliases.includes(h));
+      const id=find("productid"),name=find("productname","name","product"),brand=find("brand","brandname","brandid"),category=find("category","productcategory"),subcategory=find("subcategory","productsubcategory"),model=find("model","modelnumber","modelno","sku"),description=find("description","productdescription"),mrp=find("mrp","mrpinr","mrpprice"),ourPrice=find("ourprice","ourpriceinr"),tagColumn=find("tags","tag","producttags");
+      const sheetBrands=sheet&&key(sheet)!=="products"?matchBrand(sheet):[],sheetBrand=sheetBrands.length===1?sheetBrands[0].id:"";
+      if(name<0||category<0||brand<0&&!sheetBrand)throw Error((sheet?'Sheet "'+sheet+'": ':"")+"Required columns: Product Name, Brand, Category (Brand may be inferred from a recognized brand sheet name). Download the current workbook for the expected format.");
+      const specColumns=headers.flatMap((h,i)=>/^(specs?|specifications?)(\d+)?$/.test(h)?[i]:[]);
+      const imageColumns=headers.flatMap((h,i)=>/^(images?|photos?|imageurls?|photourls?)(\d+)?$/.test(h)?[i]:[]);
+      const stockColumn=find("outofstock");
+      for(const row of sheetRows.slice(1)){
       const get=i=>i<0?"":String(row.values[i]??"").trim();
       const productId=get(id),original=productId?data.products.find(p=>String(p.id)===productId):null;
-      const item={...(original||{}),name:get(name),brand:get(brand),category:get(category)};
-      const fail=reason=>rejected.push({number:row.number,name:item.name||"(unnamed)",reason});
+      const item={...(original||{}),name:get(name),brand:get(brand)||sheetBrand,category:get(category)};
+      const fail=reason=>rejected.push({sheet,number:row.number,name:item.name||"(unnamed)",reason});
       if(productId&&!original){fail("Unknown Product ID. Download the latest workbook; leave ID blank only for a new product.");continue;}
       if(productId&&seenIds.has(productId)){fail("Product ID is repeated in the workbook.");continue;}
       if(productId)seenIds.add(productId);
@@ -125,6 +143,7 @@ window.SPImport=(()=>{
       if(description>=0||!original)item.description=get(description);
       try {
         Object.assign(item,SPProducts.priceFields({mrp:mrp>=0?get(mrp):original?.mrp,ourPrice:ourPrice>=0?get(ourPrice):original?.ourPrice}));
+        item.outOfStock=stockColumn>=0?SPProducts.parseOutOfStock(get(stockColumn)):SPProducts.outOfStock(original||{});
       } catch(error) { fail(error.message);continue; }
       if(tagColumn>=0||!original)item.tags=SPProducts.tags({tags:get(tagColumn)});
       if(specColumns.length||!original)item.specs=SPProducts.unique(specColumns.flatMap(i=>SPProducts.lines(get(i))));
@@ -137,16 +156,21 @@ window.SPImport=(()=>{
       if(original&&comparable(original)===comparable(item)){unchanged++;continue;}
       if(working.some(p=>p!==original&&(!original||p.id!==original.id)&&identity(p)===identity(item))){fail("Duplicate product (same brand and model, or name/category if model is blank). Edit its existing Product ID row.");continue;}
       if(original)working[working.findIndex(p=>p.id===original.id)]=item;else working.push(item);
-      accepted.push({number:row.number,item,brandName:matched[0].name,action:original?"update":"add"});
+      accepted.push({sheet,number:row.number,item,brandName:matched[0].name,action:original?"update":"add"});
+      }
     }
     return {accepted,rejected,unchanged,added:accepted.filter(r=>r.action==="add").length,updated:accepted.filter(r=>r.action==="update").length};
   }
-  const hasTagsColumn = workbook => (workbook.rows[0]?.values||[]).some(v=>["tags","tag","producttags"].includes(normal(v)));
-  const hasSubcategoryColumn = workbook => (workbook.rows[0]?.values||[]).some(v=>["subcategory","productsubcategory"].includes(normal(v)));
+  const hasColumn=(workbook,aliases)=>{const groups=sheetGroups(workbook.rows);return groups.size>0&&[...groups.values()].every(rows=>rows[0].values.some(v=>aliases.includes(normal(v))));};
+  const hasTagsColumn = workbook => hasColumn(workbook,["tags","tag","producttags"]);
+  const hasSubcategoryColumn = workbook => hasColumn(workbook,["subcategory","productsubcategory"]);
+  const hasStockColumn = workbook => hasColumn(workbook,["outofstock"]);
   function validateRevision(workbook,currentRevision){
     if(workbook.revision!==null&&Number(workbook.revision)!==Number(currentRevision))throw Error("This workbook is from an older catalogue revision. Download the current Excel workbook and reapply your edits.");
-    const headers=workbook.rows[0]?.values||[],id=headers.findIndex(v=>normal(v)==="productid");
-    if(workbook.revision===null&&id>=0&&workbook.rows.slice(1).some(r=>String(r.values[id]??"").trim()))throw Error("Existing Product IDs require the revision information in the downloaded workbook. Download a fresh copy.");
+    if(workbook.revision===null)for(const rows of sheetGroups(workbook.rows).values()){
+      const id=rows[0].values.findIndex(v=>normal(v)==="productid");
+      if(id>=0&&rows.slice(1).some(r=>String(r.values[id]??"").trim()))throw Error("Existing Product IDs require the revision information in the downloaded workbook. Download a fresh copy.");
+    }
   }
   function apply(report,data,makeId){
     const products=data.products.slice(),index=new Map(products.map((p,i)=>[p.id,i]));
@@ -156,5 +180,5 @@ window.SPImport=(()=>{
     }
     return products;
   }
-  return {readRows,readWorkbook,prepare,hasTagsColumn,hasSubcategoryColumn,validateRevision,apply,unzip};
+  return {readRows,readWorkbook,prepare,hasTagsColumn,hasSubcategoryColumn,hasStockColumn,validateRevision,apply,unzip};
 })();

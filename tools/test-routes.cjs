@@ -32,7 +32,7 @@ assert.deepEqual(plain(router.selected(map,categoryRoute,"?brand=id-hp").brands)
 assert.deepEqual(plain(router.selected(map,hpRoute,"?brand=id-epson").brands),["id-hp"]);
 assert.deepEqual(plain(router.selected(map,categoryRoute,"?category=Laptops").categories),["Printers"]);
 const multiple=router.selected(map,allRoute,"?brand=id-hp&brand=id-epson&category=Printers&category=Laptops&tag=Wi-Fi&tag=Duplex&tag=wi-fi");
-assert.deepEqual(plain(multiple),{brands:["id-hp","id-epson"],categories:["Printers","Laptops"],search:"",tags:["wi-fi","duplex"],tagMode:"any"});
+assert.deepEqual(plain(multiple),{brands:["id-hp","id-epson"],categories:["Printers","Laptops"],search:"",tags:["wi-fi","duplex"],tagMode:"any",stock:"all"});
 assert.equal(router.filterURL(allRoute,multiple),"/products?brand=id-hp&brand=id-epson&category=Printers&category=Laptops&tag=wi-fi&tag=duplex");
 const homeHTML=fs.readFileSync("index.html","utf8"),catalogueHTML=fs.readFileSync("products/index.html","utf8");
 assert(!homeHTML.includes('id="product-grid"'));

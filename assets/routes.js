@@ -73,6 +73,7 @@ window.SPRoutes = (() => {
         if(filters.search.trim())params.set("q",filters.search.trim());
         for(const tag of filters.tags)params.append("tag",tag);
         if(filters.tagMode==="all")params.set("tagMode","all");
+        if(["in-stock","out-of-stock"].includes(filters.stock))params.set("stock",filters.stock);
         return route.path+(params.size?"?"+params.toString():"");
     }
     function selected(routes,route,query){
@@ -89,7 +90,8 @@ window.SPRoutes = (() => {
             categories,
             search:p.get("q")||"",
             tags:[...new Set(p.getAll("tag").map(v=>v.trim().toLowerCase()).filter(Boolean))],
-            tagMode:p.get("tagMode")==="all"?"all":"any"
+            tagMode:p.get("tagMode")==="all"?"all":"any",
+            stock:["in-stock","out-of-stock"].includes(p.get("stock"))?p.get("stock"):"all"
         };
     }
     // GitHub Pages serves physical files only. Carry dynamic routes through the real

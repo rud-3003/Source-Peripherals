@@ -20,4 +20,6 @@
 .product-picker label { display:grid; gap:4px; font-size:13px; font-weight:650; }
 .product-picker input,.product-picker select { padding:10px; background:var(--input-surface); color:var(--ink); border:1px solid var(--input-border); border-radius:6px; width:100%; min-width:0; }
 .product-picker-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.admin-panel label.stock-field { display:flex; align-items:center; gap:8px; }
+.admin-panel .stock-field input { width:18px; height:18px; margin:0; accent-color:var(--orange); }
 @media(max-width:650px) { .product-picker { grid-template-columns:1fr; } }

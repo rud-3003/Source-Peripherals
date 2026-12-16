@@ -80,6 +80,7 @@ function showDetails(p){
     const heading=make("h3",p.name);heading.id="product-dialog-title";
     const dialog=$("product-dialog");dialog.setAttribute("aria-labelledby",heading.id);
     area.replaceChildren(photoCarousel(p),make("div",brandName(p.brand)+" / "+categoryLabel(p),"tag"),heading);
+    if(SPProducts.outOfStock(p))area.append(make("span","Out of stock","stock-badge"));
     if(p.model)area.append(make("p",p.model,"product-model"));
     const tags=renderProductTags(p);if(tags)area.append(tags);
     const prices=productPrices(p);if(prices)area.append(prices);
@@ -154,13 +155,14 @@ function renderPagination(totalPages){
 function renderProducts(){
     if(!$("product-grid")||!currentRoute||currentRoute.type==="missing")return;
     const query=filters.search.toLowerCase().trim();
-    const {brands,categories,tags,tagMode}=filters;
+    const {brands,categories,tags,tagMode,stock}=filters;
     const nameOrder=new Intl.Collator("en-IN",{sensitivity:"base",numeric:true});
     const matches=scopedProducts()
         .filter(p=>{
             const keys=SPProducts.tags(p).map(SPProducts.tagKey);
             const tagMatch=!tags.length||(tagMode==="all"?tags.every(t=>keys.includes(t)):tags.some(t=>keys.includes(t)));
-            return matchesGroup(p.brand,brands)&&matchesGroup(SPRoutes.categoryValue(routes,p),categories)&&tagMatch&&
+            const stockMatch=stock==="all"||(stock==="out-of-stock"?SPProducts.outOfStock(p):!SPProducts.outOfStock(p));
+            return matchesGroup(p.brand,brands)&&matchesGroup(SPRoutes.categoryValue(routes,p),categories)&&tagMatch&&stockMatch&&
                 [p.name,p.model,p.category,categoryLabel(p),p.description,brandName(p.brand),...SPProducts.specs(p),...SPProducts.tags(p)].join(" ").toLowerCase().includes(query);
         })
         .sort((a,b)=>nameOrder.compare(String(a.name||"").trim(),String(b.name||"").trim()));
@@ -180,6 +182,7 @@ function renderProducts(){
         catalogueLink(categoryLink,categoryPath(p));
         tag.append(brandLink,make("span"," / "),categoryLink);
         info.append(tag,make("h3",p.name));
+        if(SPProducts.outOfStock(p))info.append(make("span","Out of stock","stock-badge"));
         if(p.model)info.append(make("p",p.model,"product-model"));
         const productTags=renderProductTags(p);if(productTags)info.append(productTags);
         info.append(specificationList(p,"overview-specs"),actions);card.append(imageBox(p),info);grid.append(card);
@@ -226,8 +229,38 @@ function renderHeaderMenus(){
     for(const brand of routes.brands.values())brands.append(catalogueLink(make("a",brand.label),brand.path));
     for(const group of SPRoutes.categoryTree(routes.categoryOptions.values())){
         const section=make("div",undefined,"nav-category-group");
-        section.append(catalogueLink(make("a",group.label,"nav-category-title"),routes.categories.get(group.label).path));
-        for(const child of group.children)section.append(catalogueLink(make("a",child.label,"nav-category-child"),categorySelectionPath(child.entries[0])));
+        const path=routes.categories.get(group.label).path;
+        if(!group.children.length){
+            section.append(catalogueLink(make("a",group.label,"nav-category-title"),path));
+        }else{
+            const disclosure=make("details",undefined,"nav-category-disclosure");
+            const summary=make("summary",group.label,"nav-category-title");
+            const panel=make("div",undefined,"nav-subcategory-panel");
+            panel.append(catalogueLink(make("a","All "+group.label,"nav-all-link"),path));
+            for(const child of group.children)panel.append(catalogueLink(make("a",child.label,"nav-category-child"),categorySelectionPath(child.entries[0])));
+            disclosure.append(summary,panel);
+            disclosure.addEventListener("pointerenter",event=>{
+                if(event.pointerType!=="mouse"||!desktopHover())return;
+                for(const other of products.querySelectorAll(".nav-category-disclosure"))if(other!==disclosure)other.open=false;
+                disclosure.open=true;
+            });
+            disclosure.addEventListener("pointerleave",event=>{
+                if(event.pointerType==="mouse"&&desktopHover()&&!disclosure.querySelector(":focus-visible"))disclosure.open=false;
+            });
+            disclosure.addEventListener("toggle",()=>{
+                if(!disclosure.open||!desktopHover())return;
+                const rect=summary.getBoundingClientRect();
+                disclosure.classList.toggle("flyout-left",window.innerWidth-rect.right<260&&rect.left>=260);
+                const box=panel.getBoundingClientRect();
+                panel.style.top=Math.min(0,window.innerHeight-box.bottom-8)+"px";
+            });
+            disclosure.addEventListener("keydown",event=>{
+                if(event.key==="Escape"&&disclosure.open){
+                    event.preventDefault();event.stopPropagation();disclosure.open=false;summary.focus();
+                }
+            });
+            section.append(disclosure);
+        }
         products.append(section);
     }
 }
@@ -340,6 +373,7 @@ function applyFilters(changed){
     if(changed==="brands"||changed==="categories"||changed==="reset")reconcileTags();
     for(const group of Object.keys(filterSettings))updateFilterSummary(group);
     $("tag-mode").checked=filters.tagMode==="all";
+    $("stock-filter").value=filters.stock;
     currentPage=1;
     renderProducts();
     history.replaceState(null,"",catalogueURL());
@@ -378,6 +412,7 @@ function initializeCatalogue(){
     $("search").value=filters.search;
     reconcileTags();
     $("tag-mode").checked=filters.tagMode==="all";
+    $("stock-filter").value=filters.stock;
     $("catalogue-note").textContent=catalogue.demo?"Sample catalogue - illustrative entries":"";
     renderProducts();
     if(currentRoute.type!=="missing"){
@@ -390,6 +425,7 @@ $("enquiry").addEventListener("submit",async e=>{e.preventDefault();const form=n
 if($("product-grid")){
     $("search").addEventListener("input",()=>{if(filters){filters.search=$("search").value;applyFilters("search");}});
     $("tag-mode").addEventListener("change",()=>{if(filters){filters.tagMode=$("tag-mode").checked?"all":"any";applyFilters("tagMode");}});
+    $("stock-filter").addEventListener("change",()=>{if(filters){filters.stock=$("stock-filter").value;applyFilters("stock");}});
     $("reset-filters").onclick=resetFilters;
     const dropdowns=Object.values(filterSettings).map(({id})=>$(id+"-filter"));
     for(const dropdown of dropdowns){
