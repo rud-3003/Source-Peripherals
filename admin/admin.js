@@ -15,7 +15,7 @@ function render(){
     for(const b of data.brands){const opt=document.createElement("option");opt.value=b.id;opt.textContent=b.name;sel.append(opt);row(brands,b,b.name,()=>fields($("brand-form"),b),()=>{if(data.products.some(p=>p.brand===b.id))return status("Remove or reassign this brand's products first.");if(confirm("Remove "+b.name+" from catalogue?")){data.brands=data.brands.filter(x=>x.id!==b.id);mark();}});}
     sel.value=prior&&data.brands.some(b=>b.id===prior)?prior:(data.brands[0]?.id||"");
     picker.replaceChildren();const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Choose a product";picker.append(placeholder);
-    const matches=data.products.filter(p=>{const brand=data.brands.find(b=>b.id===p.brand)?.name||p.brand;return !query||[p.name,p.model,brand,p.category].some(v=>String(v||"").toLocaleLowerCase().includes(query));});
+    const matches=data.products.filter(p=>{const brand=data.brands.find(b=>b.id===p.brand)?.name||p.brand;return !query||[p.name,p.model,brand,p.category,p.subcategory].some(v=>String(v||"").toLocaleLowerCase().includes(query));});
     for(const p of matches){const option=document.createElement("option");option.value=p.id;option.textContent=p.name+" — "+(data.brands.find(b=>b.id===p.brand)?.name||p.brand)+(p.model?" · "+p.model:"");picker.append(option);}
     if(selectedProductId&&matches.some(p=>p.id===selectedProductId))picker.value=selectedProductId;else if(!matches.some(p=>p.id===selectedProductId))selectedProductId="";
     $("edit-product").disabled=!selectedProductId||busy;$("remove-product").disabled=!selectedProductId||busy;
@@ -25,9 +25,10 @@ async function load(){clearImport();const row=await cloud.load();data=row.data;r
 async function currentWorkbook(){
     let stored;try{stored=await cloud.getWorkbook();}catch(error){if(/function|schema cache|PGRST202/i.test(error.message))throw Error("Excel sync is not installed in Supabase. Run tools/supabase-workbook-migration.sql once in SQL Editor, then Reload published.");throw error;}
     if(stored&&Number(stored.revision)!==Number(revision))throw Error("The published catalogue changed. Reload published before downloading its workbook.");
-    // Stored workbooks from before tags were introduced can be rebuilt at the same revision.
+    // Stored workbooks from before tags or subcategories were introduced can be rebuilt at the same revision.
     // The RPC checks the revision and leaves the catalogue JSON untouched.
-    const needsUpgrade=stored?.workbook_base64&&!SPImport.hasTagsColumn(await SPImport.readWorkbook(new File([SPWorkbook.fromBase64(stored.workbook_base64)],"catalogue.xlsx")));
+    const existingWorkbook=stored?.workbook_base64?await SPImport.readWorkbook(new File([SPWorkbook.fromBase64(stored.workbook_base64)],"catalogue.xlsx")):null;
+    const needsUpgrade=existingWorkbook&&(!SPImport.hasTagsColumn(existingWorkbook)||!SPImport.hasSubcategoryColumn(existingWorkbook));
     if(!stored||needsUpgrade){
         const workbook=SPWorkbook.create(data,revision);
         await cloud.initializeWorkbook(revision,SPWorkbook.toBase64(workbook));
@@ -40,9 +41,10 @@ async function run(task){if(busy)return;busy=true;try{await task();}catch(e){sta
 $("login").onsubmit=e=>{e.preventDefault();run(async()=>{const f=new FormData(e.target);await cloud.login(f.get("email"),f.get("password"));if(!await cloud.isAdmin()){await cloud.logout();throw Error("This account is not approved for catalogue administration.");}await load();e.target.reset();e.target.hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;status("Signed in. Preparing the current Excel workbook...");await currentWorkbook();status("Signed in. The published product Excel is ready.");});};
 $("logout").onclick=()=>{if(dirty&&!confirm("Discard unpublished changes and sign out?"))return;run(async()=>{await cloud.logout();clearImport();data=null;dirty=false;$("dashboard").hidden=true;$("logout").hidden=true;$("login").hidden=false;status("Signed out.");});};
 $("reload").onclick=()=>{if(!dirty||confirm("Discard unpublished changes?"))run(async()=>{await load();await currentWorkbook();status("Published catalogue and synchronized Excel loaded.");});};
-$("publish").onclick=()=>run(async()=>{if(!dirty)return;const workbook=SPWorkbook.create(data,Number(revision)+1);const saved=await cloud.save(data,revision,SPWorkbook.toBase64(workbook));revision=saved.revision;const stored=saved.data?.products;
+$("publish").onclick=()=>run(async()=>{if(!dirty)return;data.products=data.products.map(p=>({...p,subcategory:String(p.subcategory??"").trim()}));const workbook=SPWorkbook.create(data,Number(revision)+1);const saved=await cloud.save(data,revision,SPWorkbook.toBase64(workbook));revision=saved.revision;const stored=saved.data?.products;
     if(!Array.isArray(stored)||data.products.some(p=>JSON.stringify(SPProducts.images(p))!==JSON.stringify(SPProducts.images(stored.find(s=>s.id===p.id)||{}))))throw Error("Published photo lists did not match the draft. Reload and check the stored products before retrying.");
     if(data.products.some(p=>JSON.stringify(SPProducts.tags(p))!==JSON.stringify(SPProducts.tags(stored.find(s=>s.id===p.id)||{}))))throw Error("Published product tags did not match the draft. Reload and check the stored products before retrying.");
+    if(data.products.some(p=>String(p.subcategory??"")!==String(stored.find(s=>s.id===p.id)?.subcategory??"")))throw Error("Published product subcategories did not match the draft. Reload and check the stored products before retrying.");
     data=saved.data;dirty=false;clearImport();status("Catalogue published successfully. The complete product Excel was saved in Supabase.");});
 $("download-workbook").onclick=()=>run(async()=>{
     if(dirty)throw Error("Publish or discard draft changes before downloading the current Excel.");

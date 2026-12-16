@@ -100,13 +100,13 @@ window.SPImport=(()=>{
     if(!rows.length)throw Error("The worksheet is empty.");
     const headers=rows[0].values.map(normal);
     const find=(...aliases)=>headers.findIndex(h=>aliases.includes(h));
-    const id=find("productid"),name=find("productname","name","product"),brand=find("brand","brandname","brandid"),category=find("category","productcategory"),model=find("model","modelnumber","modelno","sku"),description=find("description","productdescription"),mrp=find("mrp","mrpinr","mrpprice"),ourPrice=find("ourprice","ourpriceinr"),tagColumn=find("tags","tag","producttags");
+    const id=find("productid"),name=find("productname","name","product"),brand=find("brand","brandname","brandid"),category=find("category","productcategory"),subcategory=find("subcategory","productsubcategory"),model=find("model","modelnumber","modelno","sku"),description=find("description","productdescription"),mrp=find("mrp","mrpinr","mrpprice"),ourPrice=find("ourprice","ourpriceinr"),tagColumn=find("tags","tag","producttags");
     if([name,brand,category].some(i=>i<0))throw Error("Required columns: Product Name, Brand, Category. Download the current workbook for the expected format.");
     const specColumns=headers.flatMap((h,i)=>/^(specs?|specifications?)(\d+)?$/.test(h)?[i]:[]);
     const imageColumns=headers.flatMap((h,i)=>/^(images?|photos?|imageurls?|photourls?)(\d+)?$/.test(h)?[i]:[]);
     const matchBrand=value=>{const exact=data.brands.filter(b=>key(b.id)===key(value));return exact.length?exact:data.brands.filter(b=>key(b.name)===key(value));};
     const identity=p=>[key(p.brand),p.model?("model:"+key(p.model)):("name:"+key(p.name)+"|"+key(p.category))].join("|");
-    const comparable=p=>JSON.stringify([p.name,p.brand,p.category,p.model||"",p.description||"",SPProducts.specs(p),SPProducts.tags(p),p.mrp==null||p.mrp===""?null:Number(p.mrp),p.ourPrice==null||p.ourPrice===""?null:Number(p.ourPrice),SPProducts.images(p)]);
+    const comparable=p=>JSON.stringify([p.name,p.brand,p.category,String(p.subcategory??"").trim(),p.model||"",p.description||"",SPProducts.specs(p),SPProducts.tags(p),p.mrp==null||p.mrp===""?null:Number(p.mrp),p.ourPrice==null||p.ourPrice===""?null:Number(p.ourPrice),SPProducts.images(p)]);
     const working=data.products.slice(),seenIds=new Set(),accepted=[],rejected=[];let unchanged=0;
     for(const row of rows.slice(1)){
       const get=i=>i<0?"":String(row.values[i]??"").trim();
@@ -120,6 +120,7 @@ window.SPImport=(()=>{
       const matched=matchBrand(item.brand);
       if(matched.length!==1){fail(matched.length?"Ambiguous brand; use its exact ID.":"Brand not found. Add it in Brands first.");continue;}
       item.brand=matched[0].id;
+      if(subcategory>=0||!original)item.subcategory=get(subcategory);
       if(model>=0||!original)item.model=get(model);
       if(description>=0||!original)item.description=get(description);
       try {
@@ -141,6 +142,7 @@ window.SPImport=(()=>{
     return {accepted,rejected,unchanged,added:accepted.filter(r=>r.action==="add").length,updated:accepted.filter(r=>r.action==="update").length};
   }
   const hasTagsColumn = workbook => (workbook.rows[0]?.values||[]).some(v=>["tags","tag","producttags"].includes(normal(v)));
+  const hasSubcategoryColumn = workbook => (workbook.rows[0]?.values||[]).some(v=>["subcategory","productsubcategory"].includes(normal(v)));
   function validateRevision(workbook,currentRevision){
     if(workbook.revision!==null&&Number(workbook.revision)!==Number(currentRevision))throw Error("This workbook is from an older catalogue revision. Download the current Excel workbook and reapply your edits.");
     const headers=workbook.rows[0]?.values||[],id=headers.findIndex(v=>normal(v)==="productid");
@@ -154,5 +156,5 @@ window.SPImport=(()=>{
     }
     return products;
   }
-  return {readRows,readWorkbook,prepare,hasTagsColumn,validateRevision,apply,unzip};
+  return {readRows,readWorkbook,prepare,hasTagsColumn,hasSubcategoryColumn,validateRevision,apply,unzip};
 })();

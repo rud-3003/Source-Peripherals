@@ -105,3 +105,23 @@ Routes are generated from the latest catalogue; no separate page needs to be cre
 Products can have any number of optional comma-separated tags (for example, `Wi-Fi, Duplex, Colour`). Enter them in the Tags field of the admin product editor or the Tags column of either Excel workbook. Whitespace and duplicate tags are removed; matching is case-insensitive. Tag choices are derived from products matching the current brand and category. Visitors can select multiple tags, search by tags, and see product tag labels. Selections within each group match any selected value by default; Match all selected tags requires every selected tag. Clearing filters keeps the current brand/category route scope.
 
 Tags are stored as a JSON array on each product in `public.catalogue.data.products`. Existing untagged products continue to work. No new SQL migration is required if the existing workbook migration has been installed. On admin sign-in or download, the stored workbook is automatically upgraded to include Tags at the same catalogue revision if the column is missing. Older Excel files without the Tags column preserve existing tags; a present but empty Tags cell clears them. Use Publish changes to save edited product tags and the synchronized Excel together.
+
+## Product categories and subcategories
+
+The Excel workbook and admin product form have separate **Category** (required) and **Subcategory** (optional) fields. The website builds the product menu and category filter hierarchy from the actual published values. No predefined list or automatic classification is used. New categories and subcategories appear when products assigned to them are published. Use consistent spelling for each category and subcategory across rows.
+
+For example:
+
+| Category | Subcategory |
+| --- | --- |
+| Laptops | Everyday Use |
+| Laptops | Gaming |
+| Laptops | 360 |
+| Printing Solutions | Multifunction Printers |
+| Projectors | Business Projector |
+| Tablets | |
+| Software | ERP |
+
+Existing products retain their original Category and an empty Subcategory until edited. Download the current workbook after signing in; older synchronized workbooks are automatically regenerated to include Subcategory at the same published revision. Keep Product IDs while mapping existing products, then upload, preview, apply and publish. An omitted Subcategory column in an older workbook preserves existing values; a blank cell in a present column clears the subcategory. The blank template for new products also includes this field.
+
+Supabase stores `category` and `subcategory` as separate string properties of each product in `public.catalogue.data.products`. Since the existing catalogue uses JSONB, no additional SQL migration is required. Publishing saves the product records and workbook together.

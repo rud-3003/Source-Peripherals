@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 const make = (tag, text, cls) => {const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
 let catalogue={business:{},brands:[],products:[]};
 let routes, currentRoute, filters;
+const productsPerPage=15;
+let currentPage=1;
 const filterControls=new Map();
 const safeImage=url=>{if(!url)return false;try{const parsed=new URL(url,location.href);return parsed.protocol==="https:"||parsed.origin===location.origin;}catch{return false;}};
 function placeholder(){const el=make("div",undefined,"placeholder");el.innerHTML='<svg viewBox="0 0 100 80" fill="none" stroke="currentColor" stroke-width="3"><rect x="12" y="9" width="76" height="51" rx="5"/><path d="M50 60v10M34 70h32M22 49l18-18 12 12 9-9 17 15"/><circle cx="68" cy="22" r="4"/></svg>';el.append(make("span","Product image coming soon"));return el;}
@@ -69,12 +71,15 @@ function productPrices(product){
     return prices;
 }
 function brandName(id){return catalogue.brands.find(b=>b.id===id)?.name||id;}
+function categoryLabel(product){
+    return [SPRoutes.categoryName(product),SPRoutes.subcategoryName(product)].filter(Boolean).join(" / ");
+}
 function enquiry(product){$("product-dialog").close();$("enquiry-product").value=product?[brandName(product.brand),product.name,product.model].filter(Boolean).join(" · "):"";$("enquiry").scrollIntoView({behavior:"smooth"});$("enquiry-product").focus({preventScroll:true});}
 function showDetails(p){
     const area=$("dialog-content");area.className="dialog-content";
     const heading=make("h3",p.name);heading.id="product-dialog-title";
     const dialog=$("product-dialog");dialog.setAttribute("aria-labelledby",heading.id);
-    area.replaceChildren(photoCarousel(p),make("div",brandName(p.brand)+" / "+p.category,"tag"),heading);
+    area.replaceChildren(photoCarousel(p),make("div",brandName(p.brand)+" / "+categoryLabel(p),"tag"),heading);
     if(p.model)area.append(make("p",p.model,"product-model"));
     const tags=renderProductTags(p);if(tags)area.append(tags);
     const prices=productPrices(p);if(prices)area.append(prices);
@@ -86,12 +91,12 @@ function showDetails(p){
 function matchesGroup(value,selected){return !selected.length||selected.includes(value);}
 function scopedProducts(){return catalogue.products.filter(p=>
     (currentRoute.type!=="brand"||p.brand===currentRoute.value)&&
-    (currentRoute.type!=="category"||p.category===currentRoute.value));
+    (currentRoute.type!=="category"||SPRoutes.categoryName(p)===currentRoute.value));
 }
 function availableTags(brands,categories){
     const labels=new Map();
     for(const p of scopedProducts()){
-        if(!matchesGroup(p.brand,brands)||!matchesGroup(p.category,categories))continue;
+        if(!matchesGroup(p.brand,brands)||!matchesGroup(SPRoutes.categoryValue(routes,p),categories))continue;
         for(const tag of SPProducts.tags(p)){
             const key=SPProducts.tagKey(tag);
             if(!labels.has(key))labels.set(key,tag);
@@ -107,6 +112,45 @@ function renderProductTags(product){
     for(const tag of tags)list.append(make("span",tag,"product-tag"));
     return list;
 }
+function catalogueURL(hash=location.hash||""){
+    const url=SPRoutes.filterURL(currentRoute,filters,routes);
+    return url+(currentPage>1?(url.includes("?")?"&":"?")+"page="+currentPage:"")+hash;
+}
+function changePage(page){
+    if(page===currentPage)return;
+    currentPage=page;
+    renderProducts();
+    history.replaceState(null,"",catalogueURL());
+    const count=$("result-count");
+    count.focus({preventScroll:true});
+    count.scrollIntoView({block:"start"});
+}
+function renderPagination(totalPages){
+    const nav=$("catalogue-pagination");
+    nav.replaceChildren();
+    nav.hidden=totalPages<=1;
+    if(nav.hidden)return;
+    function pageButton(label,page,disabled=false,accessibleLabel=label){
+        const button=make("button",label,"pagination-button");
+        button.type="button";
+        button.disabled=disabled;
+        button.setAttribute("aria-label",accessibleLabel);
+        button.onclick=()=>changePage(page);
+        return button;
+    }
+    nav.append(pageButton("Previous",currentPage-1,currentPage===1,"Previous page"));
+    let previous=0;
+    const visible=[...new Set([1,currentPage-1,currentPage,currentPage+1,totalPages])]
+        .filter(page=>page>=1&&page<=totalPages).sort((a,b)=>a-b);
+    for(const page of visible){
+        if(page>previous+1){const gap=make("span","…","pagination-gap");gap.setAttribute("aria-hidden","true");nav.append(gap);}
+        const button=pageButton(String(page),page,page===currentPage,"Page "+page);
+        if(page===currentPage)button.setAttribute("aria-current","page");
+        nav.append(button);
+        previous=page;
+    }
+    nav.append(pageButton("Next",currentPage+1,currentPage===totalPages,"Next page"));
+}
 function renderProducts(){
     if(!$("product-grid")||!currentRoute||currentRoute.type==="missing")return;
     const query=filters.search.toLowerCase().trim();
@@ -116,20 +160,24 @@ function renderProducts(){
         .filter(p=>{
             const keys=SPProducts.tags(p).map(SPProducts.tagKey);
             const tagMatch=!tags.length||(tagMode==="all"?tags.every(t=>keys.includes(t)):tags.some(t=>keys.includes(t)));
-            return matchesGroup(p.brand,brands)&&matchesGroup(p.category,categories)&&tagMatch&&
-                [p.name,p.model,p.category,p.description,brandName(p.brand),...SPProducts.specs(p),...SPProducts.tags(p)].join(" ").toLowerCase().includes(query);
+            return matchesGroup(p.brand,brands)&&matchesGroup(SPRoutes.categoryValue(routes,p),categories)&&tagMatch&&
+                [p.name,p.model,p.category,categoryLabel(p),p.description,brandName(p.brand),...SPProducts.specs(p),...SPProducts.tags(p)].join(" ").toLowerCase().includes(query);
         })
         .sort((a,b)=>nameOrder.compare(String(a.name||"").trim(),String(b.name||"").trim()));
-    $("result-count").textContent=matches.length+" product"+(matches.length===1?"":"s");
+    const totalPages=Math.ceil(matches.length/productsPerPage);
+    currentPage=Math.max(1,Math.min(currentPage,totalPages));
+    const start=(currentPage-1)*productsPerPage,end=Math.min(start+productsPerPage,matches.length);
+    $("result-count").textContent=totalPages>1?"Showing "+(start+1)+"–"+end+" of "+matches.length+" products":matches.length+" product"+(matches.length===1?"":"s");
+    renderPagination(totalPages);
     const grid=$("product-grid");grid.replaceChildren();
     if(!matches.length){grid.append(make("div","No matching products. Try another filter or contact us about your requirements.","empty"));return;}
-    for(const p of matches){
+    for(const p of matches.slice(start,end)){
         const card=make("article",undefined,"product-card"),info=make("div",undefined,"product-info"),actions=make("div",undefined,"product-actions"),detail=make("button","View details","button outline"),ask=make("button","Enquire →","button");
         detail.onclick=()=>showDetails(p);ask.onclick=()=>enquiry(p);actions.append(detail,ask);
         const tag=make("div",undefined,"tag");
-        const brandLink=make("a",brandName(p.brand)),categoryLink=make("a",p.category);
+        const brandLink=make("a",brandName(p.brand)),categoryLink=make("a",categoryLabel(p));
         catalogueLink(brandLink,routes.brands.get(p.brand)?.path||"/products");
-        catalogueLink(categoryLink,categoryPath(p.category));
+        catalogueLink(categoryLink,categoryPath(p));
         tag.append(brandLink,make("span"," / "),categoryLink);
         info.append(tag,make("h3",p.name));
         if(p.model)info.append(make("p",p.model,"product-model"));
@@ -167,11 +215,31 @@ function routeLinks(root,entries){
         root.append(link);
     }
 }
-// Category navigation on brand pages must retain the page's fixed brand scope.
-function categoryPath(category){
-    if(currentRoute?.type==="brand"){
-        return SPRoutes.filterURL(currentRoute,{brands:[currentRoute.value],categories:[category],search:"",tags:[],tagMode:"any"});
+function categorySelectionPath(entry){
+    const route=routes.categories.get(entry.category);
+    return SPRoutes.filterURL(route,{brands:[],categories:[entry.value],search:"",tags:[],tagMode:"any"},routes);
+}
+function renderHeaderMenus(){
+    const brands=$("nav-brand-links"),products=$("nav-product-links");
+    if(!brands||!products)return;
+    brands.replaceChildren();products.replaceChildren();
+    for(const brand of routes.brands.values())brands.append(catalogueLink(make("a",brand.label),brand.path));
+    for(const group of SPRoutes.categoryTree(routes.categoryOptions.values())){
+        const section=make("div",undefined,"nav-category-group");
+        section.append(catalogueLink(make("a",group.label,"nav-category-title"),routes.categories.get(group.label).path));
+        for(const child of group.children)section.append(catalogueLink(make("a",child.label,"nav-category-child"),categorySelectionPath(child.entries[0])));
+        products.append(section);
     }
+}
+// Category navigation on brand pages must retain the page's fixed brand scope.
+function categoryPath(product){
+    const category=SPRoutes.categoryName(product),subcategory=SPRoutes.subcategoryName(product);
+    const entries=[...routes.categoryOptions.values()].filter(entry=>entry.category===category&&(!subcategory||entry.subcategory===subcategory));
+    if(currentRoute?.type==="brand"){
+        const available=new Set(scopedProducts().map(p=>SPRoutes.categoryValue(routes,p)));
+        return SPRoutes.filterURL(currentRoute,{brands:[currentRoute.value],categories:entries.filter(entry=>available.has(entry.value)).map(entry=>entry.value),search:"",tags:[],tagMode:"any"},routes);
+    }
+    if(subcategory&&entries.length)return categorySelectionPath(entries[0]);
     return routes.categories.get(category)?.path||"/products";
 }
 // Native checkbox dropdowns support keyboard and touch without modifier keys.
@@ -189,9 +257,25 @@ function scopeOptions(){
 }
 function updateFilterSummary(group){
     const {id,empty,routeType}=filterSettings[group],control=filterControls.get(group),selected=filters[group];
-    const labels=control.options.filter(([value])=>selected.includes(value)).map(([,label])=>label);
-    const locked=currentRoute.type===routeType;
-    $(id+"-summary").textContent=locked?currentRoute.label+" (fixed)":labels.length===1?labels[0]:labels.length>1?labels.length+" selected":empty;
+    let labels;
+    if(group==="categories"&&control.tree){
+        labels=[];
+        for(const node of control.tree){
+            if(node.entries.every(entry=>selected.includes(entry.value)))labels.push(node.label);
+            else{
+                if(node.direct.some(entry=>selected.includes(entry.value)))labels.push(node.label+" (unspecified type)");
+                for(const child of node.children)if(child.entries.some(entry=>selected.includes(entry.value)))labels.push(child.label);
+            }
+        }
+        for(const {input,values} of control.rows){
+            const count=values.filter(value=>selected.includes(value)).length;
+            input.checked=count===values.length;
+            input.indeterminate=count>0&&count<values.length;
+        }
+    }else labels=control.options.filter(([value])=>selected.includes(value)).map(([,label])=>label);
+    const locked=group==="categories"?control.locked:currentRoute.type===routeType;
+    const defaultLabel=group==="categories"&&currentRoute.type==="category"?currentRoute.label:empty;
+    $(id+"-summary").textContent=locked?currentRoute.label+" (fixed)":labels.length===1?labels[0]:labels.length>1?labels.length+" selected":defaultLabel;
     for(const [value,input] of control.inputs)input.checked=selected.includes(value);
     $(id+"-filter").classList.toggle("filter-locked",locked);
 }
@@ -213,12 +297,37 @@ function renderFilterOptions(group,options){
     }
     updateFilterSummary(group);
 }
+function renderCategoryOptions(entries){
+    const root=$("category-options"),locked=currentRoute.type==="category"&&entries.length===1&&entries[0].value===currentRoute.value,tree=SPRoutes.categoryTree(entries),rows=[];
+    root.replaceChildren();
+    filterControls.set("categories",{tree,rows,locked,options:[],inputs:new Map()});
+    if(!tree.length)root.append(make("small","No options available.","filter-empty"));
+    function add(label,items,cls){
+        const values=items.map(entry=>entry.value),row=make("label",undefined,"filter-option"),input=make("input");
+        row.classList.add(cls);
+        input.type="checkbox";input.value=values.length===1?values[0]:label;input.disabled=locked;
+        input.addEventListener("change",()=>{
+            if(locked)return;
+            filters.categories=input.checked?[...new Set([...filters.categories,...values])]:filters.categories.filter(value=>!values.includes(value));
+            applyFilters("categories");
+        });
+        rows.push({input,values});row.append(input,make("span",label));root.append(row);
+    }
+    for(const group of tree){
+        add(group.label,group.entries,"category-filter-parent");
+        if(group.children.length){
+            for(const child of group.children)add(child.label,child.entries,"category-filter-child");
+            if(group.direct.length)add("Unspecified type",group.direct,"category-filter-child");
+        }
+    }
+    updateFilterSummary("categories");
+}
 function reconcileCategories(){
-    const categories=new Set(scopedProducts().filter(p=>matchesGroup(p.brand,filters.brands)).map(p=>p.category));
-    const options=[...routes.categories.values()].filter(c=>categories.has(c.value)||currentRoute.type==="category"&&c.value===currentRoute.value).map(c=>[c.value,c.label]);
-    const valid=new Set(options.map(([key])=>key));
+    const categories=new Set(scopedProducts().filter(p=>matchesGroup(p.brand,filters.brands)).map(p=>SPRoutes.categoryValue(routes,p)));
+    const options=[...routes.categoryOptions.values()].filter(c=>categories.has(c.value));
+    const valid=new Set(options.map(entry=>entry.value));
     filters.categories=filters.categories.filter(value=>valid.has(value));
-    renderFilterOptions("categories",options);
+    renderCategoryOptions(options);
 }
 function reconcileTags(){
     const options=availableTags(filters.brands,filters.categories),valid=new Set(options.map(([key])=>key));
@@ -231,9 +340,9 @@ function applyFilters(changed){
     if(changed==="brands"||changed==="categories"||changed==="reset")reconcileTags();
     for(const group of Object.keys(filterSettings))updateFilterSummary(group);
     $("tag-mode").checked=filters.tagMode==="all";
-    const url=SPRoutes.filterURL(currentRoute,filters)+(location.hash||"");
-    history.replaceState(null,"",url);
+    currentPage=1;
     renderProducts();
+    history.replaceState(null,"",catalogueURL());
 }
 function resetFilters(){
     if(!filters)return;
@@ -259,6 +368,8 @@ function initializeCatalogue(){
         $("catalogue-description").textContent="Explore "+currentRoute.label+" across our brands.";
     }
     filters=SPRoutes.selected(routes,currentRoute,address.search);
+    const requestedPage=Number(new URLSearchParams(address.search).get("page"));
+    currentPage=Number.isSafeInteger(requestedPage)&&requestedPage>0?requestedPage:1;
     const choices=scopeOptions();
     const valid=new Set(choices.brands.map(([key])=>key));
     filters.brands=filters.brands.filter(value=>valid.has(value));
@@ -267,12 +378,12 @@ function initializeCatalogue(){
     $("search").value=filters.search;
     reconcileTags();
     $("tag-mode").checked=filters.tagMode==="all";
-    if(currentRoute.type!=="missing"){
-        const canonical=SPRoutes.filterURL(currentRoute,filters)+address.hash;
-        if(canonical!==address.pathname+address.search+address.hash)history.replaceState(null,"",canonical);
-    }
     $("catalogue-note").textContent=catalogue.demo?"Sample catalogue - illustrative entries":"";
     renderProducts();
+    if(currentRoute.type!=="missing"){
+        const canonical=catalogueURL(address.hash);
+        if(canonical!==address.pathname+address.search+address.hash)history.replaceState(null,"",canonical);
+    }
 }
 function renderContact(){const b=catalogue.business||{};$("form-note").textContent=b.email?"Opens your email application with your enquiry.":"Contact details are not configured yet. You can copy the enquiry locally.";}
 $("enquiry").addEventListener("submit",async e=>{e.preventDefault();const form=new FormData(e.currentTarget);const subject="Business enquiry — "+(form.get("product")||"Source Peripherals");const body=["Name: "+form.get("name"),"Company: "+form.get("company"),"Email: "+form.get("email"),"Phone: "+form.get("phone"),"Requirement: "+form.get("product"),"",form.get("message")].join("\n");if(catalogue.business.email){location.href="mailto:"+catalogue.business.email+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(body);$("form-note").textContent="Your email application was requested. Please send the email there.";}else{try{await navigator.clipboard.writeText(subject+"\n\n"+body);$("form-note").textContent="Enquiry copied. Contact details will be added later.";}catch{const blob=new Blob([subject+"\n\n"+body],{type:"text/plain"});const a=make("a","Download enquiry");a.href=URL.createObjectURL(blob);a.download="source-peripherals-enquiry.txt";$("form-note").replaceChildren(a);}}});
@@ -289,9 +400,31 @@ if($("product-grid")){
     $("close-dialog").onclick=()=>$("product-dialog").close();
     $("product-dialog").addEventListener("click",e=>{if(e.target===$("product-dialog"))$("product-dialog").close();});
 }
-$("menu-toggle").onclick=()=>{const opened=$("navigation").classList.toggle("open");$("menu-toggle").setAttribute("aria-expanded",String(opened));};document.querySelectorAll("#navigation a").forEach(a=>a.onclick=()=>{$("navigation").classList.remove("open");$("menu-toggle").setAttribute("aria-expanded","false");});$("year").textContent=new Date().getFullYear();
+const navigation=$("navigation"),menuToggle=$("menu-toggle"),navDropdowns=[$("nav-brands"),$("nav-products")].filter(Boolean);
+const desktopHover=()=>window.matchMedia("(min-width:1051px) and (hover:hover) and (pointer:fine)").matches;
+function closeNavigation(){
+    navigation.classList.remove("open");menuToggle.setAttribute("aria-expanded","false");
+    for(const dropdown of navDropdowns)dropdown.open=false;
+}
+menuToggle.onclick=()=>{
+    const opened=navigation.classList.toggle("open");
+    menuToggle.setAttribute("aria-expanded",String(opened));
+    if(!opened)for(const dropdown of navDropdowns)dropdown.open=false;
+};
+for(const dropdown of navDropdowns){
+    dropdown.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse"&&desktopHover())dropdown.open=true;});
+    dropdown.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse"&&desktopHover()&&!dropdown.contains(document.activeElement))dropdown.open=false;});
+    dropdown.addEventListener("focusout",event=>{if(desktopHover()&&!dropdown.contains(event.relatedTarget)&&!dropdown.matches(":hover"))dropdown.open=false;});
+    dropdown.addEventListener("toggle",()=>{if(dropdown.open)for(const other of navDropdowns)if(other!==dropdown)other.open=false;});
+    dropdown.addEventListener("keydown",event=>{if(event.key==="Escape"&&dropdown.open){event.preventDefault();event.stopPropagation();dropdown.open=false;dropdown.querySelector("summary").focus();}});
+}
+navigation.addEventListener("click",event=>{if(event.target.closest("a"))closeNavigation();});
+navigation.addEventListener("keydown",event=>{if(event.key==="Escape"){closeNavigation();if(!desktopHover())menuToggle.focus();}});
+document.addEventListener("click",event=>{if(!navigation.contains(event.target)&&!menuToggle.contains(event.target))closeNavigation();});
+$("year").textContent=new Date().getFullYear();
 (SPCloud.configured?SPCloud.load().then(row=>row.data):fetch("/data/catalogue.json").then(r=>{if(!r.ok)throw Error("Catalogue unavailable");return r.json();})).then(data=>{
     catalogue=data;routes=SPRoutes.build(catalogue);
+    renderHeaderMenus();
     if($("product-grid"))initializeCatalogue();
     else {renderBrands();routeLinks($("category-grid"),routes.categories.values());}
     renderContact();
