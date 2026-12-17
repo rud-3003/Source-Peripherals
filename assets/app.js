@@ -306,16 +306,28 @@ function updateFilterSummary(group){
             input.indeterminate=count>0&&count<values.length;
         }
     }else labels=control.options.filter(([value])=>selected.includes(value)).map(([,label])=>label);
-    const locked=group==="categories"?control.locked:currentRoute.type===routeType;
+    const locked=group==="categories"?control.locked:false;
     const defaultLabel=group==="categories"&&currentRoute.type==="category"?currentRoute.label:empty;
-    $(id+"-summary").textContent=locked?currentRoute.label+" (fixed)":labels.length===1?labels[0]:labels.length>1?labels.length+" selected":defaultLabel;
+    $(id+"-summary").textContent=locked?currentRoute.label:labels.length===1?labels[0]:labels.length>1?labels.length+" selected":defaultLabel;
     for(const [value,input] of control.inputs)input.checked=selected.includes(value);
     $(id+"-filter").classList.toggle("filter-locked",locked);
 }
 function renderFilterOptions(group,options){
-    const {id,routeType}=filterSettings[group],root=$(id+"-options"),locked=currentRoute.type===routeType;
+    const {id,routeType}=filterSettings[group],root=$(id+"-options"),locked=false;
     root.replaceChildren();
     const inputs=new Map();
+    if(group==="brands"&&currentRoute.type==="brand"){
+        const brands=[...routes.brands.values()];
+        filterControls.set(group,{options:brands.map(b=>[b.value,b.label]),inputs});
+        root.append(catalogueLink(make("a","All brands","filter-option"),"/products"));
+        for(const brand of brands){
+            const link=catalogueLink(make("a",brand.label,"filter-option"),brand.path);
+            if(brand.value===currentRoute.value)link.setAttribute("aria-current","page");
+            root.append(link);
+        }
+        updateFilterSummary(group);
+        return;
+    }
     filterControls.set(group,{options,inputs});
     if(!options.length)root.append(make("small","No options available.","filter-empty"));
     for(const [value,label] of options){

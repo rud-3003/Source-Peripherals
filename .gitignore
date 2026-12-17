@@ -19,3 +19,10 @@ Desktop.ini
 # Dependencies and logs
 node_modules/
 *.log
+
+# Local product image migration files
+image-migration/
+
+# Private catalogue exports
+*.xlsx
+!admin/product-import-template.xlsx

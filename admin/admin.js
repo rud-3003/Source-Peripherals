@@ -56,8 +56,8 @@ $("download-workbook").onclick=()=>run(async()=>{
 const productForm=$("product-form");
 $("product-search").addEventListener("input",render);
 $("product-select").addEventListener("change",e=>{selectedProductId=e.target.value;$("edit-product").disabled=!selectedProductId||busy;$("remove-product").disabled=!selectedProductId||busy;});
-$("edit-product").onclick=()=>{const product=data.products.find(p=>p.id===selectedProductId);if(product)fields(productForm,product);};
-$("remove-product").onclick=()=>{const product=data.products.find(p=>p.id===selectedProductId);if(product&&confirm("Remove "+product.name+" from catalogue?")){data.products=data.products.filter(p=>p.id!==product.id);selectedProductId="";productForm.reset();productForm.elements.id.value="";renderImageOrder();mark();}};
+$("edit-product").onclick=()=>{if(busy)return;const product=data.products.find(p=>p.id===selectedProductId);if(product)fields(productForm,product);};
+$("remove-product").onclick=()=>{if(busy)return;const product=data.products.find(p=>p.id===selectedProductId);if(product&&confirm("Remove "+product.name+" from catalogue?")){data.products=data.products.filter(p=>p.id!==product.id);selectedProductId="";productForm.reset();productForm.elements.id.value="";renderImageOrder();mark();}};
 const imageField=productForm.elements.images;
 function getImageURLs(){return SPProducts.unique(imageField.value.split(/\r?\n/));}
 function setImageURLs(urls){imageField.value=urls.join("\n");renderImageOrder();}
@@ -80,6 +80,28 @@ function renderImageOrder(){
     });
 }
 imageField.addEventListener("input",renderImageOrder);
+// Upload files to the existing admin-only Storage bucket and add their URLs to the editor.
+const productFiles=$("product-image-files"),uploadProductImages=$("upload-product-images");
+uploadProductImages.onclick=()=>run(async()=>{
+    const files=[...productFiles.files],urls=getImageURLs();
+    if(!files.length)throw Error("Choose product images first.");
+    if(urls.length+files.length>20)throw Error("A product can have up to 20 photos.");
+    if(files.some(file=>!["image/jpeg","image/png","image/webp","image/avif"].includes(file.type)||file.size>2*1024*1024))
+        throw Error("Choose JPG, PNG, WebP or AVIF images up to 2 MB each.");
+    const controls=[...productForm.elements].map(element=>[element,element.disabled]);
+    productForm.inert=true;
+    controls.forEach(([element])=>element.disabled=true);
+    const errors=[];
+    try{
+        for(const file of files){
+            status("Uploading product images...");
+            try{urls.push(await cloud.upload(file));setImageURLs(urls);}
+            catch(error){errors.push(file.name+": "+error.message);}
+        }
+        productFiles.value="";
+        status(errors.length?"Uploaded "+(files.length-errors.length)+" image(s). "+errors.join(" | "):"Images uploaded. Reorder them, save the product, then publish changes.");
+    }finally{controls.forEach(([element,disabled])=>element.disabled=disabled);productForm.inert=false;}
+});
 $("brand-form").onsubmit=e=>{e.preventDefault();run(async()=>{
     const form=e.target,item=Object.fromEntries(new FormData(form).entries()),file=item.file;
     delete item.file;item.id=item.id||crypto.randomUUID();

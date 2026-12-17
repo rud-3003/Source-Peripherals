@@ -1162,6 +1162,7 @@ p.overview-specs { padding:0; }
 .filter-menu { position:absolute; z-index:4; top:calc(100% + 5px); left:0; right:0; min-width:0; background:var(--surface); border:1px solid var(--input-border); border-radius:8px; padding:6px; box-shadow:0 8px 24px #0003; }
 .filter-options { max-height:230px; overflow-y:auto; }
 .filters .filter-option,.filters .tag-mode { display:flex; flex-direction:row; align-items:center; gap:9px; padding:7px; font-weight:500; font-size:13px; line-height:1.4; cursor:pointer; overflow-wrap:anywhere; }
+.filters a.filter-option[aria-current="page"] { color:var(--accent-text); font-weight:700; }
 .filters .filter-option:hover,.filters .tag-mode:hover { background:var(--paper); border-radius:4px; }
 .filters .filter-option input,.filters .tag-mode input { width:16px; height:16px; flex:0 0 16px; margin:0; accent-color:var(--orange); }
 .filters .filter-option span,.filters .tag-mode span { min-width:0; }
