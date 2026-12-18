@@ -1156,6 +1156,26 @@ p.overview-specs { padding:0; }
 .multi-filter summary { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:11px 12px; border:1px solid var(--input-border); border-radius:6px; background:var(--input-surface); color:var(--ink); cursor:pointer; font-size:14px; line-height:1.65; overflow-wrap:anywhere; list-style:none; }
 .multi-filter summary::-webkit-details-marker { display:none; }
 .multi-filter summary::after { content:""; width:7px; height:7px; flex:0 0 7px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg); margin-right:2px; }
+.filters .search-label input,.filters .stock-filter-label select,.filters .multi-filter summary {
+    height:48px;
+    font-size:14px;
+    font-weight:400;
+    line-height:1.65;
+}
+.filters .stock-filter-label { position:relative; }
+.filters .stock-filter-label select { appearance:none; padding-right:30px; cursor:pointer; }
+.filters .stock-filter-label::after {
+    content:"";
+    position:absolute;
+    right:16px;
+    bottom:22px;
+    width:7px;
+    height:7px;
+    border-right:2px solid currentColor;
+    border-bottom:2px solid currentColor;
+    transform:rotate(45deg);
+    pointer-events:none;
+}
 .multi-filter[open] summary { border-color:var(--orange); }
 .multi-filter[open] summary::after { transform:rotate(225deg); }
 .multi-filter.filter-locked summary { color:var(--muted); }
