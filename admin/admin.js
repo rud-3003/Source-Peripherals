@@ -6,7 +6,7 @@ function mark(){dirty=true;clearImport();render();status("Changes saved to draft
 function fields(form,values){
     form.reset();
     for(const [k,v] of Object.entries(values))if(form.elements[k]&&k!=="file"&&k!=="outOfStock")form.elements[k].value=Array.isArray(v)?v.join("\n"):v??"";
-    if(form.id==="product-form"){form.elements.images.value=SPProducts.images(values).join("\n");form.elements.tags.value=SPProducts.tags(values).join(", ");form.elements.outOfStock.checked=SPProducts.outOfStock(values);renderImageOrder();}
+    if(form.getAttribute("id")==="product-form"){form.elements.images.value=SPProducts.images(values).join("\n");form.elements.tags.value=SPProducts.tags(values).join(", ");form.elements.outOfStock.checked=SPProducts.outOfStock(values);renderImageOrder();}
 }
 function row(root,item,label,onEdit,onRemove){const el=document.createElement("div");el.className="admin-row";const text=document.createElement("span");text.textContent=label;const actions=document.createElement("div");for(const [name,handler] of [["Edit",onEdit],["Remove",onRemove]]){const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=()=>{if(!busy)handler();};actions.append(b);}el.append(text,actions);root.append(el);}
 function render(){
