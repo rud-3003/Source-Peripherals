@@ -16,6 +16,43 @@ function imageBox(product,cls="product-image",url=SPProducts.images(product)[0],
     }else box.append(placeholder());
     return box;
 }
+function cardPhotoCarousel(product){
+    const photos=SPProducts.images(product);
+    if(photos.length<2)return imageBox(product);
+    const gallery=make("div",undefined,"card-photo-carousel");
+    const display=make("div",undefined,"card-photo-display");
+    const controls=make("div",undefined,"card-photo-controls");
+    const dots=make("div",undefined,"card-photo-dots");
+    dots.setAttribute("role","group");
+    dots.setAttribute("aria-label","Choose product photo");
+    const dotButtons=photos.map((_,i)=>{
+        const dot=make("button",undefined,"card-photo-dot");
+        dot.type="button";dot.setAttribute("aria-label","Show product photo "+(i+1));
+        dot.onclick=()=>select(i);dots.append(dot);return dot;
+    });
+    let index=0,startX=0,startY=0;
+    function select(i){
+        index=(i+photos.length)%photos.length;
+        display.replaceChildren(imageBox(product,"product-image",photos[index],product.name+" - photo "+(index+1)));
+        dotButtons.forEach((dot,i)=>{
+            dot.classList.toggle("active",i===index);
+            dot.setAttribute("aria-pressed",String(i===index));
+        });
+        const active=dotButtons[index];
+        if(active.offsetLeft<dots.scrollLeft) dots.scrollLeft=active.offsetLeft;
+        else if(active.offsetLeft+active.offsetWidth>dots.scrollLeft+dots.clientWidth)
+            dots.scrollLeft=active.offsetLeft+active.offsetWidth-dots.clientWidth;
+    }
+    display.addEventListener("touchstart",event=>{
+        startX=event.touches[0].clientX;startY=event.touches[0].clientY;
+    },{passive:true});
+    display.addEventListener("touchend",event=>{
+        const dx=event.changedTouches[0].clientX-startX,dy=event.changedTouches[0].clientY-startY;
+        if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.5)select(index+(dx<0?1:-1));
+    },{passive:true});
+    controls.append(dots);gallery.append(display,controls);select(0);
+    return gallery;
+}
 function specificationList(product,cls){
     const specs=SPProducts.specs(product);
     if(!specs.length)return make("p","Specifications available on enquiry.",cls);
@@ -185,7 +222,7 @@ function renderProducts(){
         if(SPProducts.outOfStock(p))info.append(make("span","Out of stock","stock-badge"));
         if(p.model)info.append(make("p",p.model,"product-model"));
         const productTags=renderProductTags(p);if(productTags)info.append(productTags);
-        info.append(specificationList(p,"overview-specs"),actions);card.append(imageBox(p),info);grid.append(card);
+        info.append(specificationList(p,"overview-specs"),actions);card.append(cardPhotoCarousel(p),info);grid.append(card);
     }
 }
 function navigateCatalogue(path){
@@ -309,6 +346,7 @@ function updateFilterSummary(group){
     const locked=group==="categories"?control.locked:false;
     const defaultLabel=group==="categories"&&currentRoute.type==="category"?currentRoute.label:empty;
     $(id+"-summary").textContent=locked?currentRoute.label:labels.length===1?labels[0]:labels.length>1?labels.length+" selected":defaultLabel;
+    $(id+"-summary").title=$(id+"-summary").textContent;
     for(const [value,input] of control.inputs)input.checked=selected.includes(value);
     $(id+"-filter").classList.toggle("filter-locked",locked);
 }
